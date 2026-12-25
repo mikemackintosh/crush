@@ -64,8 +64,29 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.openContextDialog(), true
 	case "login":
 		return m.reauthenticateCurrent(arg), true
+	case "rewind", "undo":
+		return m.rewindLastCheckpoint(), true
 	}
 	return nil, false
+}
+
+// rewindLastCheckpoint restores all files to their state at the most recent
+// checkpoint (the snapshot taken before the last agent turn).
+func (m *UI) rewindLastCheckpoint() tea.Cmd {
+	if !m.hasSession() {
+		return util.ReportError(errors.New("no active session; send a message first"))
+	}
+	sessionID := m.session.ID
+	return func() tea.Msg {
+		restored, err := m.com.Workspace.RewindLastCheckpoint(context.Background(), sessionID)
+		if err != nil {
+			return util.ReportError(err)()
+		}
+		if restored == 0 {
+			return util.NewInfoMsg("No files to rewind — no checkpoints found for this session")
+		}
+		return util.NewInfoMsg(fmt.Sprintf("Rewound %d file(s) to previous checkpoint", restored))
+	}
 }
 
 // forkCurrentSession copies this conversation into a new session and

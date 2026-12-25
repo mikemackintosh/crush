@@ -13,6 +13,7 @@ import (
 	"charm.land/catwalk/pkg/catwalk"
 	mcptools "github.com/charmbracelet/crush/internal/agent/tools/mcp"
 	"github.com/charmbracelet/crush/internal/commands"
+	"github.com/charmbracelet/crush/internal/checkpoint"
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/history"
 	"github.com/charmbracelet/crush/internal/lsp"
@@ -197,6 +198,11 @@ type Workspace interface {
 
 	// History
 	ListSessionHistory(ctx context.Context, sessionID string) ([]history.File, error)
+
+	// Checkpoints
+	ListCheckpoints(ctx context.Context, sessionID string) ([]checkpoint.Checkpoint, error)
+	RewindLastCheckpoint(ctx context.Context, sessionID string) (int, error)
+	RewindToCheckpoint(ctx context.Context, checkpointID string) (int, error)
 
 	// LSP
 	LSPStart(ctx context.Context, path string)

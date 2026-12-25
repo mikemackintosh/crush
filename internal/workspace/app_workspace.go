@@ -12,6 +12,7 @@ import (
 	mcptools "github.com/charmbracelet/crush/internal/agent/tools/mcp"
 	"github.com/charmbracelet/crush/internal/app"
 	"github.com/charmbracelet/crush/internal/commands"
+	"github.com/charmbracelet/crush/internal/checkpoint"
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/history"
 	"github.com/charmbracelet/crush/internal/lsp"
@@ -312,6 +313,20 @@ func (w *AppWorkspace) FileTrackerListReadFiles(ctx context.Context, sessionID s
 
 func (w *AppWorkspace) ListSessionHistory(ctx context.Context, sessionID string) ([]history.File, error) {
 	return w.app.History.ListBySession(ctx, sessionID)
+}
+
+// -- Checkpoints --
+
+func (w *AppWorkspace) ListCheckpoints(ctx context.Context, sessionID string) ([]checkpoint.Checkpoint, error) {
+	return w.app.Checkpoints.ListCheckpoints(ctx, sessionID)
+}
+
+func (w *AppWorkspace) RewindLastCheckpoint(ctx context.Context, sessionID string) (int, error) {
+	return w.app.Checkpoints.RewindLast(ctx, sessionID)
+}
+
+func (w *AppWorkspace) RewindToCheckpoint(ctx context.Context, checkpointID string) (int, error) {
+	return w.app.Checkpoints.RewindCode(ctx, checkpointID)
 }
 
 // -- LSP --

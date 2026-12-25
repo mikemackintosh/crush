@@ -26,6 +26,7 @@ import (
 	"github.com/charmbracelet/crush/internal/agent/prompt"
 	"github.com/charmbracelet/crush/internal/agent/tools"
 	"github.com/charmbracelet/crush/internal/agent/tools/mcp"
+	"github.com/charmbracelet/crush/internal/checkpoint"
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/discover"
 	"github.com/charmbracelet/crush/internal/event"
@@ -149,6 +150,7 @@ type coordinator struct {
 	questions   question.Service
 	history     history.Service
 	filetracker filetracker.Service
+	checkpoints checkpoint.Service
 	lspManager  *lsp.Manager
 	notify      pubsub.Publisher[notify.Notification]
 	runComplete pubsub.Publisher[notify.RunComplete]
@@ -187,6 +189,7 @@ type CoordinatorOptions struct {
 	Questions   question.Service
 	History     history.Service
 	FileTracker filetracker.Service
+	Checkpoints checkpoint.Service
 	LSPManager  *lsp.Manager
 	Notify      pubsub.Publisher[notify.Notification]
 	RunComplete pubsub.Publisher[notify.RunComplete]
@@ -216,6 +219,7 @@ func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, 
 		questions:    opts.Questions,
 		history:      opts.History,
 		filetracker:  opts.FileTracker,
+		checkpoints:  opts.Checkpoints,
 		lspManager:   opts.LSPManager,
 		notify:       opts.Notify,
 		runComplete:  opts.RunComplete,
@@ -322,6 +326,17 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, sessionID st
 			return nil, err
 		}
 		prompt = withHookContext(withHookContext(prompt, startCtx), promptCtx)
+	}
+
+	// Create a checkpoint capturing current file state before this turn's changes.
+	if c.checkpoints != nil {
+		label := prompt
+		if len(label) > 80 {
+			label = label[:77] + "..."
+		}
+		if _, cpErr := c.checkpoints.CreateCheckpoint(ctx, sessionID, label); cpErr != nil {
+			slog.Warn("Failed to create checkpoint", "error", cpErr, "session", sessionID)
+		}
 	}
 
 	// MCP servers connect asynchronously (see mcp.Initialize).

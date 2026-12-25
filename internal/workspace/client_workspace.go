@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/crush/internal/app"
 	"github.com/charmbracelet/crush/internal/client"
 	"github.com/charmbracelet/crush/internal/commands"
+	"github.com/charmbracelet/crush/internal/checkpoint"
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/herdr"
 	"github.com/charmbracelet/crush/internal/history"
@@ -479,6 +480,20 @@ func (w *ClientWorkspace) ListSessionHistory(ctx context.Context, sessionID stri
 		return nil, err
 	}
 	return protoToFiles(files), nil
+}
+
+// -- Checkpoints (no-op in client mode; server endpoint pending) --
+
+func (w *ClientWorkspace) ListCheckpoints(ctx context.Context, sessionID string) ([]checkpoint.Checkpoint, error) {
+	return nil, fmt.Errorf("checkpoints not available in client mode")
+}
+
+func (w *ClientWorkspace) RewindLastCheckpoint(ctx context.Context, sessionID string) (int, error) {
+	return 0, fmt.Errorf("checkpoints not available in client mode")
+}
+
+func (w *ClientWorkspace) RewindToCheckpoint(ctx context.Context, checkpointID string) (int, error) {
+	return 0, fmt.Errorf("checkpoints not available in client mode")
 }
 
 // -- LSP --

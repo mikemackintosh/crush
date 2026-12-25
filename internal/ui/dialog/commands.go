@@ -500,6 +500,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 		commands = append(commands, NewCommandItem(c.com.Styles, "context", "Context Window", "", ActionOpenDialog{ContextID}).WithAliases("tokens", "usage"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "fork_session", "Fork Session", "", ActionForkSession{}).WithAliases("fork", "branch"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "switch_fork", "Switch Fork", "ctrl+shift+s", ActionSwitchFork{}).WithAliases("forks"))
+		commands = append(commands, NewCommandItem(c.com.Styles, "rewind", "Rewind to Checkpoint", "", ActionRewind{}).WithAliases("undo", "restore"))
 	}
 	commands = append(commands, NewCommandItem(c.com.Styles, "reauthenticate", "Sign In Again", "", ActionReauthenticate{}).WithAliases("login", "auth"))
 

@@ -434,6 +434,10 @@ type UI struct {
 	hoverX        int
 	hoverY        int
 
+	// lastEscapeTime tracks the most recent Escape key press for
+	// double-escape (Esc×Esc) rewind detection.
+	lastEscapeTime time.Time
+
 	// hyperCredits is the remaining Hyper credits as last fetched from
 	// the /v1/credits endpoint. It is nil when no fetch has reported a
 	// balance yet, or when the team has hypercredit display disabled, and
@@ -2430,6 +2434,11 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 		if cmd := m.switchFork(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ActionRewind:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		if cmd := m.rewindLastCheckpoint(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ActionReauthenticate:
 		m.dialog.CloseDialog(dialog.CommandsID)
 		if cmd := m.reauthenticateCurrent(""); cmd != nil {
@@ -3154,6 +3163,14 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			return tea.Batch(cmds...)
 		}
+		// Double-escape (Esc×Esc) rewinds to last checkpoint when idle.
+		now := time.Now()
+		if !m.lastEscapeTime.IsZero() && now.Sub(m.lastEscapeTime) < 400*time.Millisecond {
+			m.lastEscapeTime = time.Time{} // Reset after triggering
+			cmds = append(cmds, m.rewindLastCheckpoint())
+			return tea.Batch(cmds...)
+		}
+		m.lastEscapeTime = now
 	}
 
 	switch m.state {

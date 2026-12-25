@@ -68,8 +68,42 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.rewindLastCheckpoint(), true
 	case "skill":
 		return m.openSkillPicker(arg), true
+	case "agents":
+		return m.openAgentsView(), true
 	}
 	return nil, false
+}
+
+// openAgentsView shows child/sub-agent sessions for the current session.
+func (m *UI) openAgentsView() tea.Cmd {
+	if !m.hasSession() {
+		return util.ReportError(errors.New("no active session"))
+	}
+	parentID := m.session.ID
+	return func() tea.Msg {
+		sessions, err := m.com.Workspace.ListSessions(context.Background())
+		if err != nil {
+			return util.ReportError(err)()
+		}
+		var children []session.Session
+		for _, s := range sessions {
+			if s.ParentSessionID == parentID {
+				children = append(children, s)
+			}
+		}
+		if len(children) == 0 {
+			return util.NewInfoMsg("No sub-agent sessions found for this conversation")
+		}
+		lines := make([]string, 0, len(children))
+		for _, c := range children {
+			status := "completed"
+			if c.MessageCount > 0 && c.UpdatedAt > c.CreatedAt {
+				status = "active"
+			}
+			lines = append(lines, fmt.Sprintf("- %s (%s, %d messages)", c.Title, status, c.MessageCount))
+		}
+		return util.NewInfoMsg(strings.Join(lines, "\n"))
+	}
 }
 
 // openSkillPicker opens the skill attachment dialog, optionally pre-filtered

@@ -4,9 +4,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/crush/internal/commandrules"
 	"github.com/charmbracelet/crush/internal/permission"
 	"github.com/charmbracelet/crush/internal/ui/common"
 	"github.com/charmbracelet/crush/internal/ui/styles"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,4 +97,23 @@ func TestPermissions_EscapeDenies(t *testing.T) {
 	resp, ok := action.(ActionPermissionResponse)
 	require.True(t, ok)
 	require.Equal(t, PermissionDeny, resp.Action)
+}
+
+// A privileged command is never allowed for the session. It is remembered for
+// the project if there is a rule for it, and the prompt says which.
+func TestPermissions_ConfirmOptions(t *testing.T) {
+	t.Parallel()
+
+	p := newTestPermissions(t)
+	p.permission.Confirm = true
+	require.Nil(t, p.HandleMsg(keyMsg('s')), "nothing to remember")
+	p.HandleMsg(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, PermissionDeny, p.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionPermissionResponse).Action)
+
+	p = newTestPermissions(t)
+	p.permission.Confirm = true
+	p.permission.Rules = []commandrules.Rule{{Host: "spark", Command: "docker logs", Similar: true}}
+	require.Contains(t, ansi.Strip(p.renderButtons(90, false)), "Allow Similar in Project")
+	require.Contains(t, ansi.Strip(p.renderHeader(90)), "ssh spark: docker logs …")
+	require.Equal(t, PermissionAllowForSession, p.HandleMsg(keyMsg('s')).(ActionPermissionResponse).Action)
 }

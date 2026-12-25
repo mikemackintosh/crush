@@ -2,12 +2,14 @@ package permission
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
 
+	"github.com/charmbracelet/crush/internal/commandrules"
 	"github.com/charmbracelet/crush/internal/csync"
 	"github.com/charmbracelet/crush/internal/pubsub"
 	"github.com/google/uuid"
@@ -43,6 +45,14 @@ type CreatePermissionRequest struct {
 	Action      string `json:"action"`
 	Params      any    `json:"params"`
 	Path        string `json:"path"`
+
+	// Confirm asks the user whatever the mode or allowlist says, unless the
+	// project already has Rules that cover the request.
+	Confirm bool `json:"confirm,omitempty"`
+	// Rules are what to remember if the user allows similar requests.
+	Rules []commandrules.Rule `json:"rules,omitempty"`
+	// Standalone means Rules cover all of the request, not just a part.
+	Standalone bool `json:"standalone,omitempty"`
 }
 
 type PermissionNotification struct {
@@ -60,12 +70,17 @@ type PermissionRequest struct {
 	Action      string `json:"action"`
 	Params      any    `json:"params"`
 	Path        string `json:"path"`
+
+	// Confirm marks a request that cannot be granted for a whole session,
+	// only for this project through Rules, if there are any.
+	Confirm bool                `json:"confirm,omitempty"`
+	Rules   []commandrules.Rule `json:"rules,omitempty"`
 }
 
 type Service interface {
 	pubsub.Subscriber[PermissionRequest]
 	// GrantPersistent grants a permission request and remembers the grant
-	// for the session. It returns true if this call actually resolved the
+	// for the session, or its rules for the project if it has any. It returns true if this call actually resolved the
 	// pending request; false if the request had already been resolved
 	// (e.g., by another concurrent caller) or is unknown.
 	GrantPersistent(permission PermissionRequest) bool
@@ -166,6 +181,18 @@ func (s *permissionService) GrantPersistent(permission PermissionRequest) bool {
 	// lost to a Deny would still leave an auto-approve entry behind,
 	// silently flipping later denied calls to allowed.
 	return s.resolve(permission, true, false, func() {
+		// Go by the request as it was made, not as the caller returned it.
+		s.activeRequestMu.Lock()
+		active := s.activeRequest
+		s.activeRequestMu.Unlock()
+		if active != nil && active.ID == permission.ID && active.Confirm {
+			if len(active.Rules) > 0 {
+				if err := commandrules.Add(s.workingDir, active.Rules); err != nil {
+					slog.Error("Failed to save command rules", "error", err)
+				}
+			}
+			return
+		}
 		s.sessionPermissions.Set(PermissionKey{
 			SessionID: permission.SessionID,
 			ToolName:  permission.ToolName,
@@ -184,13 +211,25 @@ func (s *permissionService) Deny(permission PermissionRequest) bool {
 }
 
 func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRequest) (bool, error) {
-	if s.skip.Load() {
+	confirm := opts.Confirm
+	if confirm && commandrules.Allowed(s.workingDir, opts.Rules) {
+		if opts.Standalone {
+			s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
+				ToolCallID: opts.ToolCallID,
+				Granted:    true,
+			})
+			return true, nil
+		}
+		confirm = false
+	}
+
+	if !confirm && s.skip.Load() {
 		return true, nil
 	}
 
 	// Check if the tool/action combination is in the allowlist
 	commandKey := opts.ToolName + ":" + opts.Action
-	if slices.Contains(s.allowedTools, commandKey) || slices.Contains(s.allowedTools, opts.ToolName) {
+	if !confirm && (slices.Contains(s.allowedTools, commandKey) || slices.Contains(s.allowedTools, opts.ToolName)) {
 		return true, nil
 	}
 
@@ -198,7 +237,7 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 	// with the tool call ID. Treat that as a pre-approval and skip the
 	// prompt entirely. We still publish a granted notification so the UI
 	// and audit subscribers see the outcome.
-	if hookApproved(ctx, opts.ToolCallID) {
+	if !confirm && hookApproved(ctx, opts.ToolCallID) {
 		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
 			ToolCallID: opts.ToolCallID,
 			Granted:    true,
@@ -232,7 +271,14 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 	autoApprove := s.autoApproveSessions[opts.SessionID]
 	s.autoApproveSessionsMu.RUnlock()
 
-	if autoApprove {
+	// The user may have allowed the same thing while this request waited for
+	// its turn.
+	if confirm && commandrules.Allowed(s.workingDir, opts.Rules) {
+		confirm = false
+		autoApprove = autoApprove || opts.Standalone || s.skip.Load()
+	}
+
+	if autoApprove && !confirm {
 		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
 			ToolCallID: opts.ToolCallID,
 			Granted:    true,
@@ -262,6 +308,10 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 		Description: opts.Description,
 		Action:      opts.Action,
 		Params:      opts.Params,
+		Confirm:     confirm,
+	}
+	if confirm {
+		permission.Rules = opts.Rules
 	}
 
 	if _, ok := s.sessionPermissions.Get(PermissionKey{
@@ -269,7 +319,7 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 		ToolName:  permission.ToolName,
 		Action:    permission.Action,
 		Path:      permission.Path,
-	}); ok {
+	}); ok && !confirm {
 		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
 			ToolCallID: opts.ToolCallID,
 			Granted:    true,

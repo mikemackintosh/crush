@@ -258,10 +258,6 @@ type UI struct {
 	// pendingMode is a mode change to make when the current run finishes.
 	pendingMode *pendingMode
 
-	// cycleYolo is true while YOLO was enabled by the Shift+Tab input-mode
-	// cycle, which is the only case where the cycle may disable it again.
-	cycleYolo bool
-
 	keyMap KeyMap
 	keyenh tea.KeyboardEnhancementsMsg
 
@@ -2137,14 +2133,8 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 
 	// Command dialog messages.
 	case dialog.ActionToggleYoloMode:
-		if m.mode == uiInputModePlan {
-			// Same as Ctrl+Y in plan mode: YOLO only exists as YOLO
-			// coding, so activating it leaves plan mode.
-			if cmd := m.switchPlanToYolo(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		} else {
-			m.toggleYoloMode()
+		if cmd := m.toggleYolo(); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 		m.dialog.CloseDialog(dialog.CommandsID)
 	case dialog.ActionSelectNotificationStyle:
@@ -3099,19 +3089,8 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			cmds = append(cmds, tea.Suspend)
 			return true
 		case key.Matches(msg, m.keyMap.ToggleYolo):
-			if m.mode == uiInputModePlan {
-				// YOLO has no meaning while planning; activating it
-				// switches straight to YOLO coding.
-				if cmd := m.switchPlanToYolo(); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-				return true
-			}
-			yolo := m.toggleYoloMode()
-			if yolo {
-				cmds = append(cmds, util.CmdHandler(util.InfoMsg{Type: util.InfoTypeYolo, Msg: yoloModeBannerMsg}))
-			} else {
-				cmds = append(cmds, util.ReportInfo("Yolo mode disabled"))
+			if cmd := m.toggleYolo(); cmd != nil {
+				cmds = append(cmds, cmd)
 			}
 			return true
 		}
@@ -4658,16 +4637,15 @@ func (m *UI) bangPromptFunc(info textarea.PromptInfo) string {
 // " [yolo]" otherwise. When both auto/plan and YOLO are active, the input
 // mode wins since it's the primary state.
 func (m *UI) titleModeSuffix() string {
-	switch m.mode {
-	case uiInputModePlan:
+	switch {
+	case m.mode == uiInputModePlan:
 		return " [plan]"
-	case uiInputModeAcceptEdits:
-		return " [edits]"
-	case uiInputModeAuto:
-		return " [auto]"
-	}
-	if m.yoloModeCached() {
+	case m.yoloModeCached():
 		return " [yolo]"
+	case m.mode == uiInputModeAcceptEdits:
+		return " [edits]"
+	case m.mode == uiInputModeAuto:
+		return " [auto]"
 	}
 	return ""
 }
@@ -4688,7 +4666,19 @@ type pendingMode struct {
 	yolo bool // Turn YOLO on along with it.
 }
 
-// toggleInputMode moves to the next mode: code, plan, edits, auto, code.
+// targetMode is the mode in effect, or the one waiting for the run to finish.
+// YOLO approves everything, so it counts as its own mode over edits and auto.
+func (m *UI) targetMode() pendingMode {
+	switch {
+	case m.pendingMode != nil:
+		return *m.pendingMode
+	case m.mode != uiInputModePlan && m.com.Workspace.PermissionSkipRequests():
+		return pendingMode{mode: uiInputModeCode, yolo: true}
+	}
+	return pendingMode{mode: m.mode}
+}
+
+// toggleInputMode moves to the next mode: code, plan, edits, auto, YOLO, code.
 //
 // It never stops a run. While the coder works the cycle leaves plan out,
 // since planning is another agent and cannot take over a run halfway.
@@ -4696,29 +4686,28 @@ func (m *UI) toggleInputMode() tea.Cmd {
 	if m.modeSwitching {
 		return util.ReportWarn("Input mode switch in progress, please wait...")
 	}
-	from := m.mode
-	if m.pendingMode != nil {
-		from = m.pendingMode.mode
-	}
-	switch from {
-	case uiInputModePlan:
-		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
-	case uiInputModeAcceptEdits:
-		return m.switchMode(pendingMode{mode: uiInputModeAuto})
-	case uiInputModeAuto:
+	from := m.targetMode()
+	switch {
+	case from.yolo:
 		return m.switchMode(pendingMode{mode: uiInputModeCode})
-	default: // code
-		// Only the cycle may turn YOLO back off: YOLO the user enabled himself
-		// (Ctrl+Y, the command palette) survives entering plan mode.
-		if m.com.Workspace.PermissionSkipRequests() && m.cycleYolo {
-			m.toggleYoloMode()
-			return util.ReportInfo("input mode: code")
-		}
-		if m.isAgentBusy() && m.mode != uiInputModePlan {
-			return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
-		}
-		return m.switchMode(pendingMode{mode: uiInputModePlan})
+	case from.mode == uiInputModePlan:
+		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
+	case from.mode == uiInputModeAcceptEdits:
+		return m.switchMode(pendingMode{mode: uiInputModeAuto})
+	case from.mode == uiInputModeAuto:
+		return m.switchMode(pendingMode{mode: uiInputModeCode, yolo: true})
+	case m.isAgentBusy() && m.mode != uiInputModePlan:
+		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
 	}
+	return m.switchMode(pendingMode{mode: uiInputModePlan})
+}
+
+// toggleYolo goes to YOLO from any mode, or from YOLO back to code.
+func (m *UI) toggleYolo() tea.Cmd {
+	if m.modeSwitching {
+		return util.ReportWarn("Input mode switch in progress, please wait...")
+	}
+	return m.switchMode(pendingMode{mode: uiInputModeCode, yolo: !m.targetMode().yolo})
 }
 
 // switchMode changes the input mode without disturbing a run. Between modes
@@ -4729,11 +4718,12 @@ func (m *UI) toggleInputMode() tea.Cmd {
 func (m *UI) switchMode(target pendingMode) tea.Cmd {
 	m.pendingMode = nil
 	if agentForMode(target.mode) == agentForMode(m.mode) {
-		if target.mode == m.mode {
+		if target == m.targetMode() {
 			return util.ReportInfo("Staying in the current mode")
 		}
+		m.setYolo(target.yolo)
 		m.enterMode(target.mode)
-		return m.modeBanner(target.mode, m.com.Workspace.PermissionSkipRequests())
+		return m.modeBanner(target.mode, target.yolo)
 	}
 	if m.isAgentBusy() {
 		m.pendingMode = &target
@@ -4750,10 +4740,16 @@ func (m *UI) switchMode(target pendingMode) tea.Cmd {
 		}
 		return util.ReportInfo(name + " starts when this run finishes")
 	}
-	if target.yolo && !m.com.Workspace.PermissionSkipRequests() {
+	m.setYolo(target.yolo)
+	return m.setInputMode(target.mode)
+}
+
+// setYolo turns YOLO on or off. Leaving it on under another mode would
+// approve everything while the badge promised less.
+func (m *UI) setYolo(on bool) {
+	if m.com.Workspace.PermissionSkipRequests() != on {
 		m.toggleYoloMode()
 	}
-	return m.setInputMode(target.mode)
 }
 
 // applyPendingMode makes a waiting mode change once nothing is running.
@@ -4787,21 +4783,6 @@ func (m *UI) approveForMode() {
 func (m *UI) adoptNewSession(sess session.Session) {
 	m.session = &sess
 	m.approveForMode()
-}
-
-// switchPlanToYolo handles activating YOLO while in plan mode: YOLO is a
-// coding concern, so instead of a "plan + yolo" state the UI switches
-// straight to the coder with YOLO enabled. Activation is idempotent — YOLO
-// carried into plan mode stays on, and the user ends up in full YOLO mode
-// either way.
-func (m *UI) switchPlanToYolo() tea.Cmd {
-	if m.modeSwitching {
-		return util.ReportWarn("Input mode switch in progress, please wait...")
-	}
-	// Explicit activation pins YOLO: the Shift+Tab cycle must not disable
-	// it on the next pass.
-	m.cycleYolo = false
-	return m.switchMode(pendingMode{mode: uiInputModeCode, yolo: true})
 }
 
 // Mode banner copy shown in the status bar after switching modes.
@@ -5819,9 +5800,7 @@ func (m *UI) setPlanReadyPending(sessionID string) {
 func (m *UI) openPlanHandoff() {
 	inline := dialog.NewPlanHandoffInline(m.com)
 	inline.OnConfirm = func(yolo bool) tea.Cmd {
-		if m.com.Workspace.PermissionSkipRequests() != yolo {
-			m.toggleYoloMode()
-		}
+		m.setYolo(yolo)
 		m.setPlanReadyPending("")
 		sessionID := m.session.ID
 		cmd := m.setInputMode(uiInputModeCode)

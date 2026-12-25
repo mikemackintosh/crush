@@ -68,6 +68,7 @@ func init() {
 		runCmd,
 		dirsCmd,
 		projectsCmd,
+		rulesCmd,
 		updateProvidersCmd,
 		logsCmd,
 		logoutCmd,

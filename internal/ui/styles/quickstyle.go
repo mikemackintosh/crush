@@ -1182,6 +1182,7 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Status.ModeBadgePlan = lipgloss.NewStyle().Foreground(o.fgBase).Background(o.primary).Padding(0, 1).Bold(true).SetString("PLAN MODE")
 	s.Status.ModeBadgeYolo = lipgloss.NewStyle().Foreground(o.bgBase).Background(o.busy).Padding(0, 1).Bold(true).SetString("YOLO MODE")
 	s.Status.ModeBadgeAcceptEdits = lipgloss.NewStyle().Foreground(o.fgBase).Background(o.secondary).Padding(0, 1).Bold(true).SetString("EDIT MODE")
+	s.Status.ModeBadgeCodeMode = lipgloss.NewStyle().Foreground(o.fgBase).Background(o.primary).Padding(0, 1).Bold(true).SetString("CODE MODE")
 	s.Status.ModeBadgeAuto = lipgloss.NewStyle().Foreground(o.bgBase).Background(o.secondary).Padding(0, 1).Bold(true).SetString("AUTO MODE")
 	s.Status.ModeBannerPlanBadge = s.Status.ModeBadgePlan
 	s.Status.ModeBannerPlan = lipgloss.NewStyle().Foreground(o.fgBase).Background(o.planMoreSubtle).Padding(0, 1)

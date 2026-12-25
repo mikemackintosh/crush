@@ -122,6 +122,7 @@ const (
 	uiInputModeCode uiInputMode = iota
 	uiInputModePlan
 	uiInputModeAcceptEdits
+	uiInputModeCodeMode
 	uiInputModeAuto
 )
 
@@ -4644,6 +4645,8 @@ func (m *UI) titleModeSuffix() string {
 		return " [yolo]"
 	case m.mode == uiInputModeAcceptEdits:
 		return " [edits]"
+	case m.mode == uiInputModeCodeMode:
+		return " [code-mode]"
 	case m.mode == uiInputModeAuto:
 		return " [auto]"
 	}
@@ -4693,11 +4696,13 @@ func (m *UI) toggleInputMode() tea.Cmd {
 	case from.mode == uiInputModePlan:
 		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
 	case from.mode == uiInputModeAcceptEdits:
+		return m.switchMode(pendingMode{mode: uiInputModeCodeMode})
+	case from.mode == uiInputModeCodeMode:
 		return m.switchMode(pendingMode{mode: uiInputModeAuto})
 	case from.mode == uiInputModeAuto:
 		return m.switchMode(pendingMode{mode: uiInputModeCode, yolo: true})
 	case m.isAgentBusy() && m.mode != uiInputModePlan:
-		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
+		return m.switchMode(pendingMode{mode: uiInputModeCodeMode})
 	}
 	return m.switchMode(pendingMode{mode: uiInputModePlan})
 }
@@ -4735,6 +4740,8 @@ func (m *UI) switchMode(target pendingMode) tea.Cmd {
 			name = "Plan mode"
 		case target.mode == uiInputModeAcceptEdits:
 			name = "Edit mode"
+		case target.mode == uiInputModeCodeMode:
+			name = "Code mode"
 		case target.mode == uiInputModeAuto:
 			name = "Auto mode"
 		}
@@ -4775,6 +4782,7 @@ func (m *UI) approveForMode() {
 		return
 	}
 	m.com.Workspace.PermissionAcceptEditSession(m.session.ID, m.mode == uiInputModeAcceptEdits)
+	m.com.Workspace.PermissionCodeModeSession(m.session.ID, m.mode == uiInputModeCodeMode)
 	m.com.Workspace.PermissionAutoApproveSession(m.session.ID, m.mode == uiInputModeAuto)
 }
 
@@ -4789,8 +4797,9 @@ func (m *UI) adoptNewSession(sess session.Session) {
 const (
 	planModeBannerMsg  = "Plan with Crush before generating any code."
 	yoloModeBannerMsg  = "Skip permission prompts. System level commands will be blocked."
-	editsModeBannerMsg = "Auto-approve edits to project files for this session. Everything else still asks."
-	autoModeBannerMsg  = "Auto-approve all tool permissions for this session."
+	editsModeBannerMsg  = "Auto-approve edits to project files for this session. Everything else still asks."
+	codeModeBannerMsg   = "Auto-approve file edits, reads, and searches. Bash and network still ask."
+	autoModeBannerMsg   = "Auto-approve all tool permissions for this session."
 )
 
 // setInputMode switches to the agent that serves target.
@@ -4847,6 +4856,8 @@ func (m *UI) modeBanner(mode uiInputMode, yolo bool) tea.Cmd {
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypePlan, Msg: planModeBannerMsg})
 	case mode == uiInputModeAcceptEdits:
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeEdits, Msg: editsModeBannerMsg})
+	case mode == uiInputModeCodeMode:
+		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeCodeMode, Msg: codeModeBannerMsg})
 	case mode == uiInputModeAuto:
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeAuto, Msg: autoModeBannerMsg})
 	case yolo:

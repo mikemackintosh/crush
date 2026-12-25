@@ -27,16 +27,16 @@ func TestToggleInputMode_KeepsTheRunGoing(t *testing.T) {
 	u, ws := newModeUI(t, uiInputModeCode, true)
 
 	info := u.toggleInputMode()().(util.InfoMsg)
-	require.Equal(t, uiInputModeAcceptEdits, u.mode, "in effect before any command runs")
-	require.Equal(t, util.InfoTypeEdits, info.Type)
-	require.True(t, ws.editsApproved["sess-1"])
+	require.Equal(t, uiInputModeCodeMode, u.mode, "in effect before any command runs")
+	require.Equal(t, util.InfoTypeCodeMode, info.Type)
+	require.True(t, ws.codeModeApproved["sess-1"])
 	require.False(t, ws.autoApproved["sess-1"])
 
 	info = u.toggleInputMode()().(util.InfoMsg)
 	require.Equal(t, util.InfoTypeAuto, info.Type, "auto must not announce itself as yolo")
 	require.Equal(t, uiInputModeAuto, u.mode)
 	require.True(t, ws.autoApproved["sess-1"])
-	require.False(t, ws.editsApproved["sess-1"])
+	require.False(t, ws.codeModeApproved["sess-1"])
 
 	u.toggleInputMode()
 	require.True(t, ws.yolo, "YOLO is part of the cycle")
@@ -55,13 +55,14 @@ func TestToggleInputMode_KeepsTheRunGoing(t *testing.T) {
 // them. Both ran the read-only planner.
 func TestApprovingModesUseTheCoder(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []uiInputMode{uiInputModeAcceptEdits, uiInputModeAuto} {
+	for _, mode := range []uiInputMode{uiInputModeAcceptEdits, uiInputModeCodeMode, uiInputModeAuto} {
 		u, ws := newModeUI(t, uiInputModePlan, false)
 		applyModeSwitchMsg(u, u.switchMode(pendingMode{mode: mode}))
 		require.Equal(t, mode, u.mode)
 		require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
 		require.Equal(t, mode == uiInputModeAuto, ws.autoApproved["sess-1"])
 		require.Equal(t, mode == uiInputModeAcceptEdits, ws.editsApproved["sess-1"])
+		require.Equal(t, mode == uiInputModeCodeMode, ws.codeModeApproved["sess-1"])
 	}
 }
 
@@ -90,6 +91,8 @@ func TestLeavingPlanWaitsForTheRun(t *testing.T) {
 func TestPendingModeCanBeTakenBack(t *testing.T) {
 	t.Parallel()
 	u, _ := newModeUI(t, uiInputModePlan, true)
+	// Cycle from plan while busy: plan -> codeMode -> auto -> YOLO(code+yolo) -> code -> plan
+	u.toggleInputMode()
 	u.toggleInputMode()
 	u.toggleInputMode()
 	u.toggleInputMode()

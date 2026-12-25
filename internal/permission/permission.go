@@ -100,6 +100,8 @@ type Service interface {
 	DisableAutoApproveSession(sessionID string)
 	AcceptEditSession(sessionID string)
 	DisableAcceptEditSession(sessionID string)
+	CodeModeSession(sessionID string)
+	DisableCodeModeSession(sessionID string)
 	SetSkipRequests(skip bool)
 	SkipRequests() bool
 	SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification]
@@ -124,6 +126,8 @@ type permissionService struct {
 	autoApproveSessionsMu sync.RWMutex
 	acceptEditSessions    map[string]bool
 	acceptEditSessionsMu  sync.RWMutex
+	codeModeSessions      map[string]bool
+	codeModeSessionsMu    sync.RWMutex
 	skip                  atomic.Bool
 	allowedTools          []string
 
@@ -270,6 +274,19 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 		return true, nil
 	}
 
+	// codeMode sessions auto-approve edits and reads within the project.
+	s.codeModeSessionsMu.RLock()
+	codeMode := s.codeModeSessions[opts.SessionID]
+	s.codeModeSessionsMu.RUnlock()
+
+	if codeMode && codeModeTools[opts.ToolName] && s.ordinaryEdit(opts.Files) {
+		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
+			ToolCallID: opts.ToolCallID,
+			Granted:    true,
+		})
+		return true, nil
+	}
+
 	s.autoApproveSessionsMu.RLock()
 	autoApprove := s.autoApproveSessions[opts.SessionID]
 	s.autoApproveSessionsMu.RUnlock()
@@ -379,6 +396,32 @@ func (s *permissionService) DisableAcceptEditSession(sessionID string) {
 	s.acceptEditSessionsMu.Unlock()
 }
 
+func (s *permissionService) CodeModeSession(sessionID string) {
+	s.codeModeSessionsMu.Lock()
+	s.codeModeSessions[sessionID] = true
+	s.codeModeSessionsMu.Unlock()
+}
+
+func (s *permissionService) DisableCodeModeSession(sessionID string) {
+	s.codeModeSessionsMu.Lock()
+	delete(s.codeModeSessions, sessionID)
+	s.codeModeSessionsMu.Unlock()
+}
+
+// codeModeTools names the tools eligible for Code Mode auto-approval:
+// file edits, reads, searches, and renames. Bash, network, and other
+// side-effectful tools are excluded.
+var codeModeTools = map[string]bool{
+	"edit":       true,
+	"multiedit":  true,
+	"write":      true,
+	"lsp_rename": true,
+	"view":       true,
+	"glob":       true,
+	"grep":       true,
+	"ls":         true,
+}
+
 // editTools names the tools that modify files or perform common
 // filesystem operations. Used by acceptEdits mode to auto-approve edits
 // while still prompting for bash, network, and other side-effectful tools.
@@ -423,6 +466,7 @@ func NewPermissionService(workingDir string, skip bool, allowedTools []string) S
 		sessionPermissions:  csync.NewMap[PermissionKey, bool](),
 		autoApproveSessions: make(map[string]bool),
 		acceptEditSessions:  make(map[string]bool),
+		codeModeSessions:    make(map[string]bool),
 		allowedTools:        allowedTools,
 		pendingRequests:     csync.NewMap[string, chan bool](),
 	}

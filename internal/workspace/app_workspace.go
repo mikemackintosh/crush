@@ -293,6 +293,14 @@ func (w *AppWorkspace) PermissionAcceptEditSession(sessionID string, enable bool
 	}
 }
 
+func (w *AppWorkspace) PermissionCodeModeSession(sessionID string, enable bool) {
+	if enable {
+		w.app.Permissions.CodeModeSession(sessionID)
+	} else {
+		w.app.Permissions.DisableCodeModeSession(sessionID)
+	}
+}
+
 // -- Questions --
 
 func (w *AppWorkspace) QuestionAnswer(responses []question.Answer) bool {

@@ -183,6 +183,7 @@ type Workspace interface {
 	// silent). Used by the "auto" input mode.
 	PermissionAutoApproveSession(sessionID string, enable bool)
 	PermissionAcceptEditSession(sessionID string, enable bool)
+	PermissionCodeModeSession(sessionID string, enable bool)
 
 	// Questions
 	//

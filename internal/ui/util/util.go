@@ -36,6 +36,7 @@ const (
 	InfoTypePlan
 	InfoTypeYolo
 	InfoTypeEdits
+	InfoTypeCodeMode
 	InfoTypeAuto
 )
 

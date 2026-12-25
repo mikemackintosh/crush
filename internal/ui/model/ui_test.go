@@ -134,6 +134,7 @@ type testWorkspace struct {
 	cancelCalls       []string
 	autoApproved      map[string]bool
 	editsApproved     map[string]bool
+	codeModeApproved  map[string]bool
 }
 
 func (w *testWorkspace) Config() *config.Config {
@@ -184,6 +185,13 @@ func (w *testWorkspace) PermissionAcceptEditSession(sessionID string, enable boo
 	w.editsApproved[sessionID] = enable
 }
 
+func (w *testWorkspace) PermissionCodeModeSession(sessionID string, enable bool) {
+	if w.codeModeApproved == nil {
+		w.codeModeApproved = map[string]bool{}
+	}
+	w.codeModeApproved[sessionID] = enable
+}
+
 func (w *testWorkspace) AgentReadyErr() error {
 	if !w.agentReady {
 		return workspace.ErrAgentNotInitialized
@@ -208,13 +216,14 @@ func TestToggleInputMode(t *testing.T) {
 	t.Parallel()
 	ui, ws := newPlanUI(t, "sess-1")
 	ui.mode = uiInputModeCode
-	// Cycle: code -> plan -> acceptEdits -> auto -> YOLO -> code.
+	// Cycle: code -> plan -> acceptEdits -> codeMode -> auto -> YOLO -> code.
 	for _, want := range []struct {
 		mode uiInputMode
 		yolo bool
 	}{
 		{uiInputModePlan, false},
 		{uiInputModeAcceptEdits, false},
+		{uiInputModeCodeMode, false},
 		{uiInputModeAuto, false},
 		{uiInputModeCode, true},
 		{uiInputModeCode, false},

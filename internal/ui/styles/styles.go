@@ -609,7 +609,8 @@ type Styles struct {
 		ModeBadgePlan lipgloss.Style
 		ModeBadgeYolo       lipgloss.Style
 		ModeBadgeAcceptEdits lipgloss.Style
-		ModeBadgeAuto      lipgloss.Style
+		ModeBadgeCodeMode    lipgloss.Style
+		ModeBadgeAuto        lipgloss.Style
 
 		// Full-width banners shown when switching modes.
 		ModeBannerPlan      lipgloss.Style

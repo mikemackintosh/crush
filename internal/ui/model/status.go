@@ -76,6 +76,9 @@ func (s *Status) modeBadge() string {
 	if s.inputMode == uiInputModeAcceptEdits {
 		return t.Status.ModeBadgeAcceptEdits.String()
 	}
+	if s.inputMode == uiInputModeCodeMode {
+		return t.Status.ModeBadgeCodeMode.String()
+	}
 	if s.inputMode == uiInputModeAuto {
 		return t.Status.ModeBadgeAuto.String()
 	}
@@ -155,6 +158,10 @@ func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
 		indInset = badgeLeftInset
 	case util.InfoTypeEdits:
 		indStyle = s.com.Styles.Status.ModeBadgeAcceptEdits
+		msgStyle = s.com.Styles.Status.ModeBannerAuto
+		indInset = badgeLeftInset
+	case util.InfoTypeCodeMode:
+		indStyle = s.com.Styles.Status.ModeBadgeCodeMode
 		msgStyle = s.com.Styles.Status.ModeBannerAuto
 		indInset = badgeLeftInset
 	case util.InfoTypeAuto:

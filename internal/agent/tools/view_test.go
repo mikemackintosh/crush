@@ -229,6 +229,8 @@ func (m *mockViewPermissionService) AutoApproveSession(sessionID string) {}
 func (m *mockViewPermissionService) DisableAutoApproveSession(sessionID string)  {}
 func (m *mockViewPermissionService) AcceptEditSession(sessionID string)          {}
 func (m *mockViewPermissionService) DisableAcceptEditSession(sessionID string)   {}
+func (m *mockViewPermissionService) CodeModeSession(sessionID string)            {}
+func (m *mockViewPermissionService) DisableCodeModeSession(sessionID string)     {}
 
 func (m *mockViewPermissionService) SetSkipRequests(skip bool) {}
 

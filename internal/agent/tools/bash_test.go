@@ -36,6 +36,8 @@ func (m *mockBashPermissionService) AutoApproveSession(sessionID string) {}
 func (m *mockBashPermissionService) DisableAutoApproveSession(sessionID string)  {}
 func (m *mockBashPermissionService) AcceptEditSession(sessionID string)          {}
 func (m *mockBashPermissionService) DisableAcceptEditSession(sessionID string)   {}
+func (m *mockBashPermissionService) CodeModeSession(sessionID string)            {}
+func (m *mockBashPermissionService) DisableCodeModeSession(sessionID string)     {}
 
 func (m *mockBashPermissionService) SetSkipRequests(skip bool) {}
 
@@ -111,6 +113,8 @@ func (m *recordingPermissionService) AutoApproveSession(sessionID string) {}
 func (m *recordingPermissionService) DisableAutoApproveSession(sessionID string)  {}
 func (m *recordingPermissionService) AcceptEditSession(sessionID string)          {}
 func (m *recordingPermissionService) DisableAcceptEditSession(sessionID string)   {}
+func (m *recordingPermissionService) CodeModeSession(sessionID string)            {}
+func (m *recordingPermissionService) DisableCodeModeSession(sessionID string)     {}
 
 func (m *recordingPermissionService) SetSkipRequests(skip bool) {}
 

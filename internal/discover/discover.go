@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,6 +119,16 @@ type modelEntry struct {
 	MaxTokens       int64 `json:"max_tokens"`
 	// Name is a display name some gateways attach.
 	Name string `json:"name"`
+	// Architecture is how OpenRouter, and gateways that follow it, say which
+	// kinds of input a model reads.
+	Architecture struct {
+		InputModalities []string `json:"input_modalities"`
+	} `json:"architecture"`
+}
+
+// readsImages reports whether the entry says the model accepts images.
+func (e modelEntry) readsImages() bool {
+	return slices.Contains(e.Architecture.InputModalities, "image")
 }
 
 // contextWindow returns the entry's context window under whichever name
@@ -210,6 +221,11 @@ func DiscoverModels(ctx context.Context, cfg Config, resolver Resolver) ([]catwa
 		if result[i].DefaultMaxTokens == 0 {
 			result[i].DefaultMaxTokens = defaultMaxTokensFor(e)
 		}
+		// An unset flag and a false one look the same here, so the gateway can
+		// only turn this on.
+		if e.readsImages() {
+			result[i].SupportsImages = true
+		}
 	}
 
 	// Append discovered chat models not already in the list.
@@ -230,6 +246,7 @@ func DiscoverModels(ctx context.Context, cfg Config, resolver Resolver) ([]catwa
 			Name:             name,
 			ContextWindow:    e.contextWindow(),
 			DefaultMaxTokens: defaultMaxTokensFor(e),
+			SupportsImages:   e.readsImages(),
 		})
 	}
 

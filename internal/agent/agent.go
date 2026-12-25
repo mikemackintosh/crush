@@ -31,6 +31,7 @@ import (
 	"charm.land/fantasy/providers/bedrock"
 	"charm.land/fantasy/providers/google"
 	"charm.land/fantasy/providers/openai"
+	"charm.land/fantasy/providers/openaicompat"
 	"charm.land/fantasy/providers/openrouter"
 	"charm.land/fantasy/providers/vercel"
 	"charm.land/lipgloss/v2"
@@ -57,6 +58,29 @@ const (
 	largeContextWindowBuffer    = 20_000
 	smallContextWindowRatio     = 0.2
 )
+
+// compactionThreshold returns how many tokens must remain in a context window
+// of cw before the conversation is summarized.
+//
+// The reply is the output ceiling the next request will ask for, on servers
+// that count it against the window: SGLang and vLLM refuse a request whose
+// prompt plus max_tokens does not fit, so a fixed buffer smaller than the
+// reply lets the session reach a size where every turn fails before
+// compaction runs. Pass 0 when the provider does not count it.
+//
+// The reserve never exceeds half the window. Some models publish an output
+// ceiling as large as the window itself, and reserving all of that would
+// summarize after every step.
+func compactionThreshold(cw, reply int64) int64 {
+	threshold := int64(float64(cw) * smallContextWindowRatio)
+	if cw > largeContextWindowThreshold {
+		threshold = largeContextWindowBuffer
+	}
+	if reply > 0 {
+		threshold = max(threshold, min(reply+largeContextWindowBuffer, cw/2))
+	}
+	return threshold
+}
 
 var userAgent = fmt.Sprintf("Charm-Crush/%s (https://charm.land/crush)", version.Version)
 
@@ -1048,12 +1072,11 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				}
 				tokens := currentSession.CompletionTokens + currentSession.PromptTokens
 				remaining := cw - tokens
-				var threshold int64
-				if cw > largeContextWindowThreshold {
-					threshold = largeContextWindowBuffer
-				} else {
-					threshold = int64(float64(cw) * smallContextWindowRatio)
+				var reply int64
+				if largeModel.Model.Provider() == openaicompat.Name {
+					reply = call.MaxOutputTokens
 				}
+				threshold := compactionThreshold(cw, reply)
 				if (remaining <= threshold) && !a.disableAutoSummarize {
 					shouldSummarize = true
 					return true

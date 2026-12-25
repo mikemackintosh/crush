@@ -17,7 +17,9 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/charmbracelet/crush/internal/config"
+	"github.com/charmbracelet/crush/internal/filepathext"
 	"github.com/charmbracelet/crush/internal/fsext"
+	"github.com/charmbracelet/crush/internal/home"
 	"github.com/charmbracelet/crush/internal/permission"
 	"github.com/charmbracelet/crush/internal/shell"
 )
@@ -135,7 +137,9 @@ var bannedCommands = []string{
 	"systemctl",
 	"umount",
 
-	// Critical destructive operations — these cannot be overridden by any allow rule.
+	// Deletion. No permission mode or allow rule lifts this, but it is a guard
+	// against mistakes and not a boundary: a program that deletes files under
+	// another name still can. Use the sandbox's allowed_paths for a boundary.
 	"rm",
 	"rmdir",
 
@@ -206,6 +210,19 @@ func blockFuncs(sandbox *config.ToolSandbox) []shell.BlockFunc {
 	return blocks
 }
 
+// sandboxContext applies the user's sandbox settings to commands run under
+// ctx. Relative paths are relative to the project.
+func sandboxContext(ctx context.Context, sandbox *config.ToolSandbox, workingDir string) context.Context {
+	if sandbox == nil {
+		return ctx
+	}
+	paths := make([]string, len(sandbox.AllowedPaths))
+	for i, p := range sandbox.AllowedPaths {
+		paths[i] = filepathext.SmartJoin(workingDir, home.Long(p))
+	}
+	return shell.WithSandbox(ctx, shell.Sandbox{WritePaths: paths, StripEnv: sandbox.StripEnv})
+}
+
 func NewBashTool(permissions permission.Service, workingDir, spillDir string, attribution *config.Attribution, modelID string, sandbox *config.ToolSandbox) fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		BashToolName,
@@ -263,7 +280,7 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 				bgManager := shell.GetBackgroundShellManager()
 				bgManager.Cleanup()
 				// Use background context so it continues after tool returns
-				bgShell, err := bgManager.Start(context.Background(), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
+				bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
 				if err != nil {
 					return fantasy.ToolResponse{}, fmt.Errorf("error starting background shell: %w", err)
 				}
@@ -318,7 +335,7 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 			// Start with detached context so it can survive if moved to background
 			bgManager := shell.GetBackgroundShellManager()
 			bgManager.Cleanup()
-			bgShell, err := bgManager.Start(context.Background(), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
+			bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
 			if err != nil {
 				return fantasy.ToolResponse{}, fmt.Errorf("error starting shell: %w", err)
 			}

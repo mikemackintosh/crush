@@ -190,7 +190,8 @@ func dispatchShebang(ctx context.Context, scriptPath string, probe []byte, args 
 	cmdArgs = append(cmdArgs, scriptPath)
 	cmdArgs = append(cmdArgs, args[1:]...)
 
-	cmd := exec.CommandContext(ctx, interpreter, cmdArgs...)
+	program, argv := sandboxFrom(ctx).wrap(interpreter, append([]string{interpreter}, cmdArgs...))
+	cmd := exec.CommandContext(ctx, program, argv[1:]...)
 	hc := interp.HandlerCtx(ctx)
 	cmd.Dir = hc.Dir
 	cmd.Env = execEnvList(hc.Env)
@@ -394,6 +395,7 @@ func runShellSource(ctx context.Context, path string, args []string, blockFuncs 
 		interp.Env(hc.Env),
 		interp.Dir(hc.Dir),
 		execHandlerOption(blockFuncs),
+		interp.OpenHandler(openHandler()),
 	}
 	if len(args) > 1 {
 		// Params with a leading "--" avoids any of args[1:] being

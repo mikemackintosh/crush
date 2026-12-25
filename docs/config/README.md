@@ -632,6 +632,38 @@ to Bash-based config.
 
 For a full reference, See the [JSON schema](../../schema.json).
 
+### Limiting shell commands
+
+`tools.sandbox` limits what the agent's shell commands can do. It is only
+available in JSON for now.
+
+```jsonc
+{
+  "tools": {
+    "sandbox": {
+      "allowed_paths": [".", "/tmp"],  // the only places commands may write
+      "strip_env": true,               // hide variables that look like credentials
+      "blocked_commands": ["terraform"],
+    },
+  },
+}
+```
+
+- `allowed_paths` is enforced by macOS, child processes included. On other
+  systems commands refuse to run while it is set. Relative paths start at the
+  project. Many tools also need their cache or temporary directory listed: a Go
+  build needs its build cache, and signing a commit usually needs `$TMPDIR`,
+  written out as a full path.
+- `strip_env` goes by the look of a variable's name or value. Credentials in
+  files stay readable.
+- `blocked_commands` adds to the built-in list, which covers `rm`, `curl`,
+  `sudo` and others. Commands behind `env`, `xargs`, `sh -c`, `find -exec` and
+  the like are found too, but a list of names stops mistakes, not a determined
+  program. Use `allowed_paths` for that.
+
+These limits apply to shell commands, not to the edit tools, hooks or MCP
+servers.
+
 In JSON, only selected string fields (API keys, URLs, MCP/LSP commands and args,
 headers) are shell-expanded at load time. In `crushrc` there's no such list —
 it's all just Bash.

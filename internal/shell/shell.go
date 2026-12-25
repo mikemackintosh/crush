@@ -268,6 +268,14 @@ func (s *Shell) execCommon(ctx context.Context, command string, stdout, stderr i
 		s.logger.InfoPersist("command finished", "command", command, "err", err)
 	}()
 
+	sandbox := sandboxFrom(ctx)
+	if err := sandbox.check(); err != nil {
+		return err
+	}
+	if sandbox.StripEnv {
+		s.env = withoutSecrets(s.env)
+	}
+
 	line, err := syntax.NewParser().Parse(strings.NewReader(command), "")
 	if err != nil {
 		return fmt.Errorf("could not parse command: %w", err)

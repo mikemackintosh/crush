@@ -494,6 +494,22 @@
           "type": "array",
           "description": "Paths to directories containing Agent Skills (folders with SKILL.md files)"
         },
+        "rules_paths": {
+          "items": {
+            "type": "string",
+            "examples": [
+              ".agents/rules",
+              "~/.config/crush/rules"
+            ]
+          },
+          "type": "array",
+          "description": "Paths to directories containing path-scoped rule files (.md with optional paths: frontmatter)"
+        },
+        "memory_file": {
+          "type": "string",
+          "description": "Path to auto-memory file where the agent stores persistent learnings across sessions",
+          "default": "\u003cdataDir\u003e/memory.md"
+        },
         "tui": {
           "$ref": "#/$defs/TUIOptions",
           "description": "Terminal user interface options"
@@ -967,6 +983,39 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "ToolSandbox": {
+      "properties": {
+        "blocked_commands": {
+          "items": {
+            "type": "string",
+            "examples": [
+              "rm",
+              "sudo"
+            ]
+          },
+          "type": "array",
+          "description": "Additional commands to block from execution"
+        },
+        "allowed_paths": {
+          "items": {
+            "type": "string",
+            "examples": [
+              ".",
+              "/tmp"
+            ]
+          },
+          "type": "array",
+          "description": "The only directories shell commands may write to (macOS only; on other systems commands refuse to run while this is set)"
+        },
+        "strip_env": {
+          "type": "boolean",
+          "description": "Remove API keys and tokens from shell environment",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "Tools": {
       "properties": {
         "ls": {
@@ -977,6 +1026,9 @@
         },
         "glob": {
           "$ref": "#/$defs/ToolGlob"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/ToolSandbox"
         }
       },
       "additionalProperties": false,

@@ -774,9 +774,10 @@ type Tools struct {
 type ToolSandbox struct {
 	// BlockedCommands adds commands to the deny list (e.g., "rm", "sudo").
 	BlockedCommands []string `json:"blocked_commands,omitempty" jsonschema:"description=Additional commands to block from execution,example=rm,example=sudo"`
-	// AllowedPaths restricts write operations to these path prefixes. Empty means no restriction.
-	AllowedPaths []string `json:"allowed_paths,omitempty" jsonschema:"description=Path prefixes that shell commands may write to,example=.,example=/tmp"`
-	// StripEnv removes sensitive environment variables before exec.
+	// AllowedPaths restricts where commands may write. Empty means no
+	// restriction. macOS enforces it; elsewhere commands refuse to run.
+	AllowedPaths []string `json:"allowed_paths,omitempty" jsonschema:"description=The only directories shell commands may write to (macOS only; on other systems commands refuse to run while this is set),example=.,example=/tmp"`
+	// StripEnv hides environment variables that look like credentials.
 	StripEnv bool `json:"strip_env,omitempty" jsonschema:"description=Remove API keys and tokens from shell environment,default=false"`
 }
 

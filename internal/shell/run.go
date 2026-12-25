@@ -190,6 +190,7 @@ func newRunner(cwd string, env []string, stdin io.Reader, stdout, stderr io.Writ
 		interp.Env(expand.ListEnviron(env...)),
 		interp.Dir(cwd),
 		execHandlerOption(blockFuncs),
+		interp.OpenHandler(openHandler()),
 	)
 }
 
@@ -305,9 +306,23 @@ func standardHandlers(blockFuncs []BlockFunc) []execMiddleware {
 		blockHandler(blockFuncs),
 	}
 	if useGoCoreUtils && coreUtilsExecHandler != nil {
-		handlers = append(handlers, coreUtilsExecHandler)
+		handlers = append(handlers, unlessSandboxed(coreUtilsExecHandler))
 	}
 	return handlers
+}
+
+// unlessSandboxed skips mw when writes are limited: it works on files from
+// within this process, which the limit on child processes does not cover.
+func unlessSandboxed(mw execMiddleware) execMiddleware {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		handled := mw(next)
+		return func(ctx context.Context, args []string) error {
+			if len(sandboxFrom(ctx).WritePaths) > 0 {
+				return next(ctx, args)
+			}
+			return handled(ctx, args)
+		}
+	}
 }
 
 // builtinHandler returns middleware that dispatches recognized Crush
@@ -330,7 +345,8 @@ func builtinHandler() execMiddleware {
 }
 
 // blockHandler returns middleware that rejects commands matched by any of
-// the provided [BlockFunc]s before they reach the underlying exec path.
+// the provided [BlockFunc]s before they reach the underlying exec path,
+// including commands they would start in turn; see commandsIn.
 // A nil or empty blockFuncs slice is a no-op.
 func blockHandler(blockFuncs []BlockFunc) execMiddleware {
 	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
@@ -338,9 +354,13 @@ func blockHandler(blockFuncs []BlockFunc) execMiddleware {
 			if len(args) == 0 {
 				return next(ctx, args)
 			}
-			for _, blockFunc := range blockFuncs {
-				if blockFunc(args) {
-					return fmt.Errorf("command is not allowed for security reasons: %q", args[0])
+			if len(blockFuncs) > 0 {
+				for _, command := range commandsIn(args) {
+					for _, blockFunc := range blockFuncs {
+						if blockFunc(command) {
+							return fmt.Errorf("command is not allowed for security reasons: %q", command[0])
+						}
+					}
 				}
 			}
 			return next(ctx, args)

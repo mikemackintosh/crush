@@ -50,6 +50,7 @@ func processGroupExecHandler(killTimeout time.Duration) interp.ExecHandlerFunc {
 			return interp.ExitStatus(127)
 		}
 
+		path, args = sandboxFrom(ctx).wrap(path, args)
 		cmd := exec.Cmd{
 			Path:   path,
 			Args:   args,

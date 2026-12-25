@@ -65,6 +65,11 @@ func NewWriteTool(
 
 			filePath := filepathext.SmartJoin(workingDir, params.FilePath)
 
+			// Verify the path doesn't escape the working directory via symlinks.
+			if err := CheckSymlinkEscape(filePath, workingDir); err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
+
 			fileInfo, err := os.Stat(filePath)
 			if err == nil {
 				if fileInfo.IsDir() {

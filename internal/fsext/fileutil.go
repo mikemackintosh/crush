@@ -235,8 +235,8 @@ func HasPrefix(path, prefix string) bool {
 	if err != nil {
 		return false
 	}
-	// If path is within prefix, Rel will not return a path starting with ".."
-	return !strings.HasPrefix(rel, "..")
+	// A leading ".." only leads out as a whole element: "..name" is a file.
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ToUnixLineEndings converts Windows line endings (CRLF) to Unix line endings (LF).

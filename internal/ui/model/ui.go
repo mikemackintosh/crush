@@ -119,8 +119,9 @@ const (
 type uiInputMode uint8
 
 const (
-	uiInputModeCode uiInputMode = iota
+	uiInputModeCode       uiInputMode = iota
 	uiInputModePlan
+	uiInputModeAcceptEdits
 	uiInputModeAuto
 )
 
@@ -4671,6 +4672,20 @@ func (m *UI) disableAutoApprove() {
 	}
 }
 
+// enableAcceptEdits turns on edit-only auto-approval for the current session.
+func (m *UI) enableAcceptEdits() {
+	if m.hasSession() {
+		m.com.Workspace.PermissionAcceptEditSession(m.session.ID, true)
+	}
+}
+
+// disableAcceptEdits turns off edit-only auto-approval for the current session.
+func (m *UI) disableAcceptEdits() {
+	if m.hasSession() {
+		m.com.Workspace.PermissionAcceptEditSession(m.session.ID, false)
+	}
+}
+
 // titleModeSuffix returns a bracketed mode suffix for the terminal title.
 // Returns "" in default code mode (no YOLO), " [plan]", " [auto]", or
 // " [yolo]" otherwise. When both auto/plan and YOLO are active, the input
@@ -4679,6 +4694,8 @@ func (m *UI) titleModeSuffix() string {
 	switch m.mode {
 	case uiInputModePlan:
 		return " [plan]"
+	case uiInputModeAcceptEdits:
+		return " [edits]"
 	case uiInputModeAuto:
 		return " [auto]"
 	}
@@ -4699,7 +4716,12 @@ func (m *UI) toggleInputMode() tea.Cmd {
 	}
 	switch m.mode {
 	case uiInputModePlan:
-		// plan -> auto: enable session auto-approve (visible notifications).
+		// plan -> acceptEdits: enable edit-only auto-approve.
+		m.enableAcceptEdits()
+		return m.setInputMode(uiInputModeAcceptEdits)
+	case uiInputModeAcceptEdits:
+		// acceptEdits -> auto: upgrade to full auto-approve.
+		m.disableAcceptEdits()
 		m.enableAutoApprove()
 		return m.setInputMode(uiInputModeAuto)
 	case uiInputModeAuto:

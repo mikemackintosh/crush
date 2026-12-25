@@ -70,6 +70,9 @@ func (s *Status) modeBadge() string {
 	if s.inputMode == uiInputModePlan {
 		return t.Status.ModeBadgePlan.String()
 	}
+	if s.inputMode == uiInputModeAcceptEdits {
+		return t.Status.ModeBadgeAcceptEdits.String()
+	}
 	if s.inputMode == uiInputModeAuto {
 		return t.Status.ModeBadgeAuto.String()
 	}

@@ -420,6 +420,9 @@ func (w *ClientWorkspace) PermissionSetSkipRequests(skip bool) {
 func (w *ClientWorkspace) PermissionAutoApproveSession(_ string, _ bool) {
 }
 
+func (w *ClientWorkspace) PermissionAcceptEditSession(_ string, _ bool) {
+}
+
 // -- Questions --
 
 // QuestionAnswer submits answers for a question via the client SDK.

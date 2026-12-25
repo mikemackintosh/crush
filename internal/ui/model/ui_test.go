@@ -175,6 +175,9 @@ func (w *testWorkspace) PermissionAutoApproveSession(sessionID string, enable bo
 	}
 }
 
+func (w *testWorkspace) PermissionAcceptEditSession(sessionID string, enable bool) {
+}
+
 func (w *testWorkspace) AgentReadyErr() error {
 	if !w.agentReady {
 		return workspace.ErrAgentNotInitialized
@@ -199,15 +202,16 @@ func TestToggleInputMode(t *testing.T) {
 	t.Parallel()
 	ui, ws := newPlanUI(t, "sess-1")
 	ui.mode = uiInputModeCode
-	// New cycle: code -> plan -> auto -> code (no YOLO in the cycle anymore).
+	// Cycle: code -> plan -> acceptEdits -> auto -> code.
 	for _, want := range []struct {
 		mode    uiInputMode
 		yolo    bool
 		updates int
 	}{
 		{uiInputModePlan, false, 1},
-		{uiInputModeAuto, false, 2},
-		{uiInputModeCode, false, 3},
+		{uiInputModeAcceptEdits, false, 2},
+		{uiInputModeAuto, false, 3},
+		{uiInputModeCode, false, 4},
 	} {
 		applyModeSwitchMsg(ui, ui.toggleInputMode())
 		require.Equal(t, want.mode, ui.mode)

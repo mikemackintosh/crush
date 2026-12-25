@@ -850,8 +850,10 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 
 func (c *coordinator) buildTools(ctx context.Context, agent config.Agent, isSubAgent bool) ([]fantasy.AgentTool, error) {
 	var allTools []fantasy.AgentTool
-	if slices.Contains(agent.AllowedTools, AgentToolName) {
-		agentTool, err := c.agentTool(ctx)
+	// Sub-agents get no agent tool. Building it builds a coder, whose own
+	// tools would build another, until memory runs out before the first frame.
+	if !isSubAgent && slices.Contains(agent.AllowedTools, AgentToolName) {
+		agentTool, err := c.agentTool(ctx, agent)
 		if err != nil {
 			return nil, err
 		}

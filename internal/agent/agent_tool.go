@@ -25,11 +25,15 @@ const (
 	AgentToolName = "agent"
 )
 
-func (c *coordinator) agentTool(ctx context.Context) (fantasy.AgentTool, error) {
+// agentTool lets parent hand work to a sub-agent.
+func (c *coordinator) agentTool(ctx context.Context, parent config.Agent) (fantasy.AgentTool, error) {
 	// Pre-build agents for each supported type so we can select at call time.
 	taskCfg, hasTask := c.cfg.Config().Agents[config.AgentTask]
 	coderCfg, hasCoder := c.cfg.Config().Agents[config.AgentCoder]
 	planCfg, hasPlan := c.cfg.Config().Agents[config.AgentPlan]
+	// Only the coder may start a coder. Planning is read-only, and would not
+	// be if it could delegate the edits.
+	hasCoder = hasCoder && parent.ID == config.AgentCoder
 
 	if !hasTask && !hasCoder && !hasPlan {
 		return nil, errors.New("no agent configurations found")

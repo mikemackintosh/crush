@@ -271,6 +271,9 @@ type UI struct {
 	// stoppedAt is when the user last stopped a run. See stopGrace.
 	stoppedAt time.Time
 
+	// compacting is the compaction this client started and is waiting for.
+	compacting *compaction
+
 	// bangMode tracks whether the editor is in bang (!) shell mode.
 	bangMode     bool
 	bangWasEmpty bool // true when bang prompt became empty on last keystroke
@@ -998,6 +1001,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prevPillsHeight := m.pillsAreaHeight()
 			m.updateHyperCredits()
 			m.session = &msg.Payload
+			cmds = append(cmds, m.sessionContextChanged(msg.Payload))
 			if !prevHasInProgress && hasInProgressTodo(m.session.Todos) {
 				m.todoIsSpinning = true
 				cmds = append(cmds, m.todoSpinner.Tick)
@@ -1366,6 +1370,14 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleFrameGC()
 	case animTickMsg:
 		if cmd := m.handleAnimTick(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ContextTickMsg, dialog.ContextLoadedMsg:
+		if cmd := m.updateContextDialog(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case compactFinishedMsg:
+		if cmd := m.handleCompactFinished(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case scrollbarHideMsg:
@@ -2140,17 +2152,7 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 		}
 		m.dialog.CloseDialog(dialog.CommandsID)
 	case dialog.ActionSummarize:
-		if m.isAgentBusy() {
-			cmds = append(cmds, util.ReportWarn("Agent is busy, please wait before summarizing session..."))
-			break
-		}
-		cmds = append(cmds, func() tea.Msg {
-			err := m.com.Workspace.AgentSummarize(context.Background(), msg.SessionID)
-			if err != nil {
-				return util.ReportError(err)()
-			}
-			return nil
-		})
+		cmds = append(cmds, m.compactSession())
 		m.dialog.CloseDialog(dialog.CommandsID)
 	case dialog.ActionToggleHelp:
 		m.status.ToggleHelp()
@@ -3725,15 +3727,15 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 // mouseMode determines the Bubble Tea mouse reporting mode to request for
 // the current frame. When mouse support is disabled via configuration, no
 // mouse mode is requested so the terminal emulator (or tmux) can handle
-// text selection, copy/paste, and scrolling natively. Inline editors need
-// motion events even without a button pressed (e.g. for hover/drag), so
-// they use MouseModeAllMotion; everything else only needs click/drag
+// text selection, copy/paste, and scrolling natively. Inline editors and the
+// context dialog need motion events even without a button pressed (e.g. for
+// hover/drag), so they use MouseModeAllMotion; everything else only needs click/drag
 // tracking via MouseModeCellMotion.
-func mouseMode(enabled, inlineActive bool) tea.MouseMode {
+func mouseMode(enabled, hover bool) tea.MouseMode {
 	switch {
 	case !enabled:
 		return tea.MouseModeNone
-	case inlineActive:
+	case hover:
 		return tea.MouseModeAllMotion
 	default:
 		return tea.MouseModeCellMotion
@@ -3747,7 +3749,7 @@ func (m *UI) View() tea.View {
 	if !m.isTransparent {
 		v.BackgroundColor = m.com.Styles.Background
 	}
-	v.MouseMode = mouseMode(m.mouseEnabled, m.activeInline != nil)
+	v.MouseMode = mouseMode(m.mouseEnabled, m.activeInline != nil || m.contextDialog() != nil)
 	v.ReportFocus = m.caps.ReportFocusEvents
 	v.WindowTitle = "crush " + home.Short(m.com.Workspace.WorkingDir()) + m.titleModeSuffix()
 
@@ -5401,6 +5403,10 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		m.openThemeEditorDialog("")
 	case dialog.MCPServersID:
 		m.openMCPServersDialog()
+	case dialog.ContextID:
+		if cmd := m.openContextDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.QuitID:
 		if cmd := m.openQuitDialog(); cmd != nil {
 			cmds = append(cmds, cmd)

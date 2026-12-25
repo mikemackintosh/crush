@@ -521,6 +521,20 @@ type Styles struct {
 			InfoFocused lipgloss.Style
 		}
 
+		// Context styles the view of what fills the context window.
+		Context struct {
+			Kinds     []color.Color  // One per kind of content, in bar order
+			Shade     color.Color    // Blended in to tell neighbours of one kind apart
+			Highlight color.Color    // Blended in for the selection and the moving sheen
+			Free      lipgloss.Style // Unused room in the bar
+			Reserve   lipgloss.Style // Room past the auto-compact line
+			Marker    lipgloss.Style // Auto-compact line label
+			Pointer   lipgloss.Style // Arrow under the selected segment
+			Number    lipgloss.Style // Headline token count
+			Text      lipgloss.Style // Notes and opened text
+			Warning   lipgloss.Style // Compact confirmation
+		}
+
 		Models struct {
 			ConfiguredText lipgloss.Style // "Configured" badge shown on the ModelGroup header
 		}

@@ -1,6 +1,9 @@
 package dialog
 
 import (
+	"image"
+	"time"
+
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
@@ -50,6 +53,10 @@ type Notifications struct {
 		UpDown   key.Binding
 		Close    key.Binding
 	}
+
+	listArea      image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx  int
 }
 
 // NotificationItem represents a notification style list item.
@@ -166,7 +173,40 @@ func (n *Notifications) HandleMsg(msg tea.Msg) Action {
 
 			return ActionCmd{cmd}
 		}
+	case tea.MouseClickMsg:
+		return n.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if image.Pt(msg.Mouse.X, msg.Mouse.Y).In(n.listArea) {
+			n.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
+	return nil
+}
+
+const notificationsDoubleClickThreshold = 400 * time.Millisecond
+
+func (n *Notifications) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(n.listArea) {
+		n.lastClickIdx = -1
+		return nil
+	}
+	index, _ := n.list.ItemIndexAtPosition(msg.X-n.listArea.Min.X, msg.Y-n.listArea.Min.Y)
+	if index < 0 {
+		n.lastClickIdx = -1
+		return nil
+	}
+	now := time.Now()
+	if n.lastClickIdx == index && now.Sub(n.lastClickTime) <= notificationsDoubleClickThreshold {
+		n.lastClickIdx = -1
+		if item, ok := n.list.ItemAt(index).(*NotificationItem); ok && item != nil {
+			return ActionSelectNotificationStyle{Style: item.style.ID}
+		}
+		return nil
+	}
+	n.lastClickTime = now
+	n.lastClickIdx = index
+	n.list.SetSelected(index)
+	n.list.ScrollToSelected()
 	return nil
 }
 
@@ -206,6 +246,8 @@ func (n *Notifications) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.Help = renderDialogHelp(t, &n.help, n, innerWidth)
 
 	view := rc.Render()
+
+	n.listArea = menuListRect(t, area, width, height)
 
 	cur := n.Cursor()
 	DrawCenterCursor(scr, area, view, cur)

@@ -2,7 +2,9 @@ package dialog
 
 import (
 	"fmt"
+	"image"
 	"sort"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -116,6 +118,10 @@ type MCPServers struct {
 		UpDown,
 		Close key.Binding
 	}
+
+	listArea      image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx  int
 }
 
 var _ Dialog = (*MCPServers)(nil)
@@ -263,7 +269,29 @@ func (d *MCPServers) HandleMsg(msg tea.Msg) Action {
 			d.list.SetSelected(0)
 			return ActionCmd{cmd}
 		}
+	case tea.MouseClickMsg:
+		return d.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if image.Pt(msg.Mouse.X, msg.Mouse.Y).In(d.listArea) {
+			d.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
+	return nil
+}
+
+// handleMouseClick selects the clicked server. MCP servers have no universal
+// enter action (each server has its own keybindings for reconnect/toggle/etc),
+// so click only highlights — double-click does not activate either.
+func (d *MCPServers) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(d.listArea) {
+		return nil
+	}
+	index, _ := d.list.ItemIndexAtPosition(msg.X-d.listArea.Min.X, msg.Y-d.listArea.Min.Y)
+	if index < 0 {
+		return nil
+	}
+	d.list.SetSelected(index)
+	d.list.ScrollToSelected()
 	return nil
 }
 
@@ -324,6 +352,7 @@ func (d *MCPServers) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.Help = d.help.View(d)
 
 	view := rc.Render()
+	d.listArea = menuListRect(t, area, width, height)
 	cur := d.Cursor()
 	DrawCenterCursor(scr, area, view, cur)
 	return cur

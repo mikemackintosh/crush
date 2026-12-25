@@ -1,7 +1,9 @@
 package dialog
 
 import (
+	"image"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -57,6 +59,10 @@ type Theme struct {
 		CancelDelete  key.Binding
 		Close         key.Binding
 	}
+
+	listArea      image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx  int
 }
 
 // ThemeSectionHeader is a non-selectable section divider in the theme
@@ -400,8 +406,45 @@ func (th *Theme) HandleMsg(msg tea.Msg) Action {
 				return ActionCmd{cmd}
 			}
 		}
+	case tea.MouseClickMsg:
+		return th.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if th.mode == themesModeNormal && image.Pt(msg.Mouse.X, msg.Mouse.Y).In(th.listArea) {
+			th.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
 	return nil
+}
+
+const themeDoubleClickThreshold = 400 * time.Millisecond
+
+func (th *Theme) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if th.mode != themesModeNormal || msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(th.listArea) {
+		th.lastClickIdx = -1
+		return nil
+	}
+	index, _ := th.list.ItemIndexAtPosition(msg.X-th.listArea.Min.X, msg.Y-th.listArea.Min.Y)
+	if index < 0 {
+		th.lastClickIdx = -1
+		return nil
+	}
+	now := time.Now()
+	if th.lastClickIdx == index && now.Sub(th.lastClickTime) <= themeDoubleClickThreshold {
+		th.lastClickIdx = -1
+		item, ok := th.list.ItemAt(index).(*ThemeItem)
+		if !ok || item == nil {
+			return nil
+		}
+		if item.name == newThemeItemName {
+			return ActionOpenDialog{ThemeNewID}
+		}
+		return ActionSwitchTheme{Theme: item.name}
+	}
+	th.lastClickTime = now
+	th.lastClickIdx = index
+	th.list.SetSelected(index)
+	th.list.ScrollToSelected()
+	return th.previewAction()
 }
 
 func (th *Theme) confirmDelete() Action {
@@ -523,6 +566,8 @@ func (th *Theme) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.Help = renderDialogHelp(t, &th.help, th, innerWidth)
 
 	view := rc.Render()
+
+	th.listArea = menuListRect(t, area, width, height)
 
 	DrawCenterCursor(scr, area, view, cur)
 	return cur

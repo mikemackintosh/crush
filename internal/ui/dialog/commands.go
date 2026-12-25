@@ -1,8 +1,10 @@
 package dialog
 
 import (
+	"image"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -65,6 +67,10 @@ type Commands struct {
 	help  help.Model
 	input textinput.Model
 	list  *list.FilterableList
+
+	listArea   image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx        int
 
 	windowWidth int
 
@@ -238,7 +244,40 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionCmd{cmd}
 		}
+	case tea.MouseClickMsg:
+		return c.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if image.Pt(msg.Mouse.X, msg.Mouse.Y).In(c.listArea) {
+			c.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
+	return nil
+}
+
+const commandsDoubleClickThreshold = 400 * time.Millisecond
+
+func (c *Commands) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(c.listArea) {
+		c.lastClickIdx = -1
+		return nil
+	}
+	index, _ := c.list.ItemIndexAtPosition(msg.X-c.listArea.Min.X, msg.Y-c.listArea.Min.Y)
+	if index < 0 {
+		c.lastClickIdx = -1
+		return nil
+	}
+	now := time.Now()
+	if c.lastClickIdx == index && now.Sub(c.lastClickTime) <= commandsDoubleClickThreshold {
+		c.lastClickIdx = -1
+		if item, ok := c.list.ItemAt(index).(*CommandItem); ok && item != nil {
+			return item.Action()
+		}
+		return nil
+	}
+	c.lastClickTime = now
+	c.lastClickIdx = index
+	c.list.SetSelected(index)
+	c.list.ScrollToSelected()
 	return nil
 }
 
@@ -327,6 +366,8 @@ func (c *Commands) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 
 	view := rc.Render()
+
+	c.listArea = menuListRect(t, area, width, height)
 
 	cur := c.Cursor()
 	DrawCenterCursor(scr, area, view, cur)

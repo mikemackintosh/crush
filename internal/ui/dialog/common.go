@@ -2,6 +2,7 @@ package dialog
 
 import (
 	"cmp"
+	"image"
 	"image/color"
 	"strings"
 
@@ -78,6 +79,40 @@ func joinScrollbar(t *styles.Styles, view string, height, contentSize, viewportS
 		return lipgloss.JoinHorizontal(lipgloss.Top, view, sb)
 	}
 	return view
+}
+
+// menuListRect computes the screen rectangle occupied by the list in a
+// standard menu dialog (Title + InputPrompt + List + Help, no Gap). Callers
+// store the result during Draw and use it for mouse hit-testing in HandleMsg.
+//
+// The formula mirrors sizeDialogList's heightOffset but returns absolute
+// screen coordinates instead of a relative height.
+func menuListRect(t *styles.Styles, area image.Rectangle, width, height int) image.Rectangle {
+	dialogArea := common.CenterRect(area,
+		min(width, area.Dx()),
+		min(height, area.Dy()),
+	)
+
+	topChrome := t.Dialog.View.GetBorderTopSize() +
+		titleContentHeight +
+		t.Dialog.InputPrompt.GetMarginTop() +
+		inputContentHeight +
+		t.Dialog.InputPrompt.GetMarginBottom() +
+		t.Dialog.List.GetMarginTop()
+
+	leftChrome := t.Dialog.View.GetBorderLeftSize() +
+		t.Dialog.View.GetPaddingLeft() +
+		t.Dialog.View.GetMarginLeft() +
+		t.Dialog.List.GetMarginLeft()
+
+	listWidth := width -
+		t.Dialog.View.GetHorizontalFrameSize() -
+		t.Dialog.List.GetHorizontalFrameSize()
+
+	minY := dialogArea.Min.Y + topChrome
+	minX := dialogArea.Min.X + leftChrome
+
+	return image.Rect(minX, minY, minX+listWidth, minY+max(0, height-topChrome-t.Dialog.HelpView.GetVerticalFrameSize()-t.Dialog.View.GetBorderBottomSize()-t.Dialog.List.GetMarginBottom()))
 }
 
 // Maximum share of a list row width the secondary info column may take

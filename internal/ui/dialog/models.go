@@ -3,8 +3,10 @@ package dialog
 import (
 	"cmp"
 	"fmt"
+	"image"
 	"log/slog"
 	"slices"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -93,6 +95,10 @@ type Models struct {
 	list  *ModelsList
 	input textinput.Model
 	help  help.Model
+
+	listArea      image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx  int
 }
 
 var _ Dialog = (*Models)(nil)
@@ -240,7 +246,45 @@ func (m *Models) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionCmd{cmd}
 		}
+	case tea.MouseClickMsg:
+		return m.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if image.Pt(msg.Mouse.X, msg.Mouse.Y).In(m.listArea) {
+			m.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
+	return nil
+}
+
+const modelsDoubleClickThreshold = 400 * time.Millisecond
+
+func (m *Models) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(m.listArea) {
+		m.lastClickIdx = -1
+		return nil
+	}
+	index, _ := m.list.ItemIndexAtPosition(msg.X-m.listArea.Min.X, msg.Y-m.listArea.Min.Y)
+	if index < 0 {
+		m.lastClickIdx = -1
+		return nil
+	}
+	now := time.Now()
+	if m.lastClickIdx == index && now.Sub(m.lastClickTime) <= modelsDoubleClickThreshold {
+		m.lastClickIdx = -1
+		if item, ok := m.list.ItemAt(index).(*ModelItem); ok && item != nil {
+			return ActionSelectModel{
+				Provider:       item.prov,
+				Model:          item.SelectedModel(),
+				ModelType:      item.SelectedModelType(),
+				ReAuthenticate: false,
+			}
+		}
+		return nil
+	}
+	m.lastClickTime = now
+	m.lastClickIdx = index
+	m.list.SetSelected(index)
+	m.list.ScrollToSelected()
 	return nil
 }
 
@@ -296,6 +340,8 @@ func (m *Models) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.AddPart(listView)
 
 	rc.Help = renderDialogHelp(t, &m.help, m, innerWidth)
+
+	m.listArea = menuListRect(t, area, width, height)
 
 	cur := m.Cursor()
 

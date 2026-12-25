@@ -2,6 +2,8 @@ package dialog
 
 import (
 	"errors"
+	"image"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -37,6 +39,10 @@ type Reasoning struct {
 		UpDown   key.Binding
 		Close    key.Binding
 	}
+
+	listArea      image.Rectangle
+	lastClickTime time.Time
+	lastClickIdx  int
 }
 
 // ReasoningItem represents a reasoning effort list item.
@@ -156,7 +162,40 @@ func (r *Reasoning) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionCmd{cmd}
 		}
+	case tea.MouseClickMsg:
+		return r.handleMouseClick(msg)
+	case common.CoalescedWheelMsg:
+		if image.Pt(msg.Mouse.X, msg.Mouse.Y).In(r.listArea) {
+			r.list.ScrollBy(int(msg.DeltaY))
+		}
 	}
+	return nil
+}
+
+const reasoningDoubleClickThreshold = 400 * time.Millisecond
+
+func (r *Reasoning) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft || !image.Pt(msg.X, msg.Y).In(r.listArea) {
+		r.lastClickIdx = -1
+		return nil
+	}
+	index, _ := r.list.ItemIndexAtPosition(msg.X-r.listArea.Min.X, msg.Y-r.listArea.Min.Y)
+	if index < 0 {
+		r.lastClickIdx = -1
+		return nil
+	}
+	now := time.Now()
+	if r.lastClickIdx == index && now.Sub(r.lastClickTime) <= reasoningDoubleClickThreshold {
+		r.lastClickIdx = -1
+		if item, ok := r.list.ItemAt(index).(*ReasoningItem); ok && item != nil {
+			return ActionSelectReasoningEffort{Effort: item.effort}
+		}
+		return nil
+	}
+	r.lastClickTime = now
+	r.lastClickIdx = index
+	r.list.SetSelected(index)
+	r.list.ScrollToSelected()
 	return nil
 }
 
@@ -203,6 +242,8 @@ func (r *Reasoning) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.Help = renderDialogHelp(t, &r.help, r, innerWidth)
 
 	view := rc.Render()
+
+	r.listArea = menuListRect(t, area, width, height)
 
 	cur := r.Cursor()
 	DrawCenterCursor(scr, area, view, cur)

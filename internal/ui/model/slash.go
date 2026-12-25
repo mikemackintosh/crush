@@ -275,6 +275,10 @@ func (m *UI) rewindLastCheckpoint() tea.Cmd {
 	if !m.hasSession() {
 		return util.ReportError(errors.New("no active session; send a message first"))
 	}
+	// The run would go on editing the files being put back.
+	if m.isAgentBusy() {
+		return util.ReportWarn("Stop the run before rewinding")
+	}
 	sessionID := m.session.ID
 	return func() tea.Msg {
 		restored, err := m.com.Workspace.RewindLastCheckpoint(context.Background(), sessionID)
@@ -282,7 +286,7 @@ func (m *UI) rewindLastCheckpoint() tea.Cmd {
 			return util.ReportError(err)()
 		}
 		if restored == 0 {
-			return util.NewInfoMsg("No files to rewind — no checkpoints found for this session")
+			return util.NewInfoMsg("Nothing to rewind: files already match the last checkpoint")
 		}
 		return util.NewInfoMsg(fmt.Sprintf("Rewound %d file(s) to previous checkpoint", restored))
 	}

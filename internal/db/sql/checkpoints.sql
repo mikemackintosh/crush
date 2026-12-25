@@ -10,7 +10,7 @@ SELECT * FROM checkpoints WHERE id = ? LIMIT 1;
 SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC;
 
 -- name: GetLatestCheckpoint :one
-SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC LIMIT 1;
+SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1;
 
 -- name: DeleteCheckpointsAfter :exec
 DELETE FROM checkpoints WHERE checkpoints.session_id = ? AND checkpoints.created_at > (

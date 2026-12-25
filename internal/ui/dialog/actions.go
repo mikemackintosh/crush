@@ -162,7 +162,7 @@ type (
 	ActionForkSession struct{}
 	// ActionSwitchFork jumps between a session and its most recent fork.
 	ActionSwitchFork struct{}
-	// ActionRewind restores files to the last checkpoint (Esc×Esc or /rewind).
+	// ActionRewind restores files to the last checkpoint (/rewind).
 	ActionRewind struct{}
 	// ActionReauthenticate reopens sign-in for the current model's provider.
 	ActionReauthenticate struct{}

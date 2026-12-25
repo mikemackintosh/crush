@@ -48,6 +48,8 @@ type Querier interface {
 	ListFileSnapshots(ctx context.Context, checkpointID string) ([]FileSnapshot, error)
 	ListFilesByPath(ctx context.Context, path string) ([]File, error)
 	ListFilesBySession(ctx context.Context, sessionID string) ([]File, error)
+	// Files of a session and the sub-agent sessions under it, oldest first.
+	ListFilesBySessionTree(ctx context.Context, sessionID string) ([]File, error)
 	ListLatestSessionFiles(ctx context.Context, sessionID string) ([]File, error)
 	ListMessagesBySession(ctx context.Context, sessionID string) ([]Message, error)
 	// Messages from the summary onward, which is all a compacted session sends.

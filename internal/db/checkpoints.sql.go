@@ -124,7 +124,7 @@ func (q *Queries) GetCheckpoint(ctx context.Context, id string) (Checkpoint, err
 }
 
 const getLatestCheckpoint = `-- name: GetLatestCheckpoint :one
-SELECT id, session_id, label, created_at FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC LIMIT 1
+SELECT id, session_id, label, created_at FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1
 `
 
 func (q *Queries) GetLatestCheckpoint(ctx context.Context, sessionID string) (Checkpoint, error) {

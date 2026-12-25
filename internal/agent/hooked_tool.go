@@ -26,10 +26,10 @@ func newHookedTool(inner fantasy.AgentTool, runner *hooks.Runner) *hookedTool {
 
 // wrapToolsWithHooks returns a tool slice with each entry wrapped in a
 // hookedTool. Returns the original slice unchanged when runner is nil or
-// when isSubAgent is true — sub-agents never fire hooks, the top-level
+// when skip is true, which is how read-only sub-agents stay unhooked: the
 // invocation of the sub-agent tool itself is wrapped on the caller's side.
-func wrapToolsWithHooks(tools []fantasy.AgentTool, runner *hooks.Runner, isSubAgent bool) []fantasy.AgentTool {
-	if runner == nil || isSubAgent {
+func wrapToolsWithHooks(tools []fantasy.AgentTool, runner *hooks.Runner, skip bool) []fantasy.AgentTool {
+	if runner == nil || skip {
 		return tools
 	}
 	out := make([]fantasy.AgentTool, len(tools))

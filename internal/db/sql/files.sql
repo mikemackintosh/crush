@@ -16,6 +16,14 @@ FROM files
 WHERE session_id = ?
 ORDER BY version ASC, created_at ASC;
 
+-- name: ListFilesBySessionTree :many
+-- Files of a session and the sub-agent sessions under it, oldest first.
+SELECT f.*
+FROM files f
+INNER JOIN sessions s ON s.id = f.session_id
+WHERE s.id = ?1 OR s.parent_session_id = ?1
+ORDER BY f.created_at ASC, f.rowid ASC;
+
 -- name: ListFilesByPath :many
 SELECT *
 FROM files

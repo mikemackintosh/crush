@@ -79,8 +79,41 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.createWorktree(arg), true
 	case "plugins":
 		return m.listPlugins(), true
+	case "hooks":
+		return m.listHooks(), true
 	}
 	return nil, false
+}
+
+// listHooks displays configured lifecycle hooks.
+func (m *UI) listHooks() tea.Cmd {
+	return func() tea.Msg {
+		cfg := m.com.Config()
+		if cfg == nil || len(cfg.Hooks) == 0 {
+			return util.NewInfoMsg("No hooks configured.\nAdd hooks to your crush.json under the \"hooks\" key.")
+		}
+		var lines []string
+		for event, configs := range cfg.Hooks {
+			for _, h := range configs {
+				extras := ""
+				if h.Timeout > 0 && h.Timeout != 30 {
+					extras += fmt.Sprintf(" timeout=%ds", h.Timeout)
+				}
+				if h.Async {
+					extras += " [async]"
+				}
+				matcher := h.Matcher
+				if matcher == "" {
+					matcher = "*"
+				}
+				lines = append(lines, fmt.Sprintf("- %s: %s → %s%s", event, matcher, h.Command, extras))
+			}
+		}
+		if len(lines) == 0 {
+			return util.NewInfoMsg("No hooks configured.")
+		}
+		return util.NewInfoMsg(strings.Join(lines, "\n"))
+	}
 }
 
 // listPlugins discovers and displays installed plugins.

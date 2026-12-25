@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"charm.land/fantasy"
 
@@ -25,52 +28,54 @@ const (
 	AgentToolName = "agent"
 )
 
-func (c *coordinator) agentTool(ctx context.Context) (fantasy.AgentTool, error) {
-	// Pre-build agents for each supported type so we can select at call time.
-	taskCfg, hasTask := c.cfg.Config().Agents[config.AgentTask]
-	coderCfg, hasCoder := c.cfg.Config().Agents[config.AgentCoder]
-	planCfg, hasPlan := c.cfg.Config().Agents[config.AgentPlan]
+// subAgentTypes lists the sub-agents parent may launch. Only the coder may
+// launch another coder: planning is read-only, and a coder sub-agent would
+// let it edit files and run commands after all.
+func subAgentTypes(parent config.Agent) []string {
+	types := []string{config.AgentTask, config.AgentPlan}
+	if parent.ID == config.AgentCoder {
+		types = append(types, config.AgentCoder)
+	}
+	return types
+}
 
-	if !hasTask && !hasCoder && !hasPlan {
-		return nil, errors.New("no agent configurations found")
+// agentTool builds the tool that launches sub-agents on behalf of parent.
+// Sub-agents never get this tool themselves (see buildTools). They are built
+// up front, so a sub-agent holding it would build its own without end.
+func (c *coordinator) agentTool(ctx context.Context, parent config.Agent) (fantasy.AgentTool, error) {
+	workingDir := prompt.WithWorkingDir(c.cfg.WorkingDir())
+	prompts := map[string]func(...prompt.Option) (*prompt.Prompt, error){
+		config.AgentTask:  taskPrompt,
+		config.AgentPlan:  planPrompt,
+		config.AgentCoder: coderPrompt,
 	}
 
-	taskPromptTpl, err := taskPrompt(prompt.WithWorkingDir(c.cfg.WorkingDir()))
-	if err != nil {
-		return nil, err
-	}
-	coderPromptTpl, err := coderPrompt(prompt.WithWorkingDir(c.cfg.WorkingDir()))
-	if err != nil {
-		return nil, err
-	}
-	planPromptTpl, err := planPrompt(prompt.WithWorkingDir(c.cfg.WorkingDir()))
-	if err != nil {
-		return nil, err
+	types := subAgentTypes(parent)
+	agents := make(map[string]SessionAgent, len(types))
+	for _, name := range types {
+		agentCfg, ok := c.cfg.Config().Agents[name]
+		if !ok {
+			return nil, fmt.Errorf("%s agent not configured", name)
+		}
+		systemPrompt, err := prompts[name](workingDir)
+		if err != nil {
+			return nil, err
+		}
+		agent, err := c.buildAgent(ctx, systemPrompt, agentCfg, true)
+		if err != nil {
+			return nil, fmt.Errorf("build %s agent: %w", name, err)
+		}
+		agents[name] = agent
 	}
 
-	var taskAgent, coderAgent, planAgent SessionAgent
-	if hasTask {
-		taskAgent, err = c.buildAgent(ctx, taskPromptTpl, taskCfg, true)
-		if err != nil {
-			return nil, fmt.Errorf("build task agent: %w", err)
-		}
-	}
-	if hasCoder {
-		coderAgent, err = c.buildAgent(ctx, coderPromptTpl, coderCfg, true)
-		if err != nil {
-			return nil, fmt.Errorf("build coder agent: %w", err)
-		}
-	}
-	if hasPlan {
-		planAgent, err = c.buildAgent(ctx, planPromptTpl, planCfg, true)
-		if err != nil {
-			return nil, fmt.Errorf("build plan agent: %w", err)
-		}
+	description := agentToolDescription
+	if !slices.Contains(types, config.AgentCoder) {
+		description += "\n\nThe `coder` type is not available to you, because you must not modify anything."
 	}
 
 	return fantasy.NewParallelAgentTool(
 		AgentToolName,
-		agentToolDescription,
+		description,
 		func(ctx context.Context, params AgentParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			if params.Prompt == "" {
 				return fantasy.NewTextErrorResponse("prompt is required"), nil
@@ -86,44 +91,21 @@ func (c *coordinator) agentTool(ctx context.Context) (fantasy.AgentTool, error) 
 				return fantasy.ToolResponse{}, errors.New("agent message id missing from context")
 			}
 
-			// Select agent based on agent_type parameter.
-			var selectedAgent SessionAgent
-			title := "New Agent Session"
-			switch params.AgentType {
-			case "coder":
-				if coderAgent != nil {
-					selectedAgent = coderAgent
-					title = "Coder Agent"
-				}
-			case "plan":
-				if planAgent != nil {
-					selectedAgent = planAgent
-					title = "Plan Agent"
-				}
-			default: // "task" or empty
-				if taskAgent != nil {
-					selectedAgent = taskAgent
-					title = "Task Agent"
-				} else if coderAgent != nil {
-					selectedAgent = coderAgent
-					title = "Coder Agent"
-				} else if planAgent != nil {
-					selectedAgent = planAgent
-					title = "Plan Agent"
-				}
-			}
-
-			if selectedAgent == nil {
-				return fantasy.NewTextErrorResponse("no suitable agent configuration available"), nil
+			name := cmp.Or(params.AgentType, config.AgentTask)
+			agent, ok := agents[name]
+			if !ok {
+				return fantasy.NewTextErrorResponse(fmt.Sprintf(
+					"agent_type %q is not available; use one of: %s", name, strings.Join(types, ", "),
+				)), nil
 			}
 
 			return c.runSubAgent(ctx, subAgentParams{
-				Agent:          selectedAgent,
+				Agent:          agent,
 				SessionID:      sessionID,
 				AgentMessageID: agentMessageID,
 				ToolCallID:     call.ID,
 				Prompt:         params.Prompt,
-				SessionTitle:   title,
+				SessionTitle:   c.cfg.Config().Agents[name].Name + " Agent",
 			})
 		},
 	), nil

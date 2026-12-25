@@ -241,10 +241,11 @@ event, because each fires at a different point.
 by a `Stop` or `SubagentStop` hook. Check it to avoid looping forever; Crush
 also caps continuations at five per turn.
 
-`PreToolUse` and `PostToolUse` fire on the **top-level agent's** tool calls
-only. Sub-agents run without tool hooks so a single delegated turn doesn't
-trigger your hook N times; the outer sub-agent tool call itself _is_ hooked,
-and `SubagentStop` fires when the sub-agent finishes.
+`PreToolUse` and `PostToolUse` fire on the tool calls of the **top-level agent**
+and of `coder` sub-agents, which can edit files and run commands. Read-only
+sub-agents run without tool hooks so a single delegated turn doesn't trigger
+your hook N times; the outer sub-agent tool call itself _is_ hooked, and
+`SubagentStop` fires when any sub-agent finishes.
 
 Hooks are keyed by event name. Only `command` is required, and you can omit
 `matcher` to match everything.

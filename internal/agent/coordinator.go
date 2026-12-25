@@ -850,8 +850,9 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 
 func (c *coordinator) buildTools(ctx context.Context, agent config.Agent, isSubAgent bool) ([]fantasy.AgentTool, error) {
 	var allTools []fantasy.AgentTool
-	if slices.Contains(agent.AllowedTools, AgentToolName) {
-		agentTool, err := c.agentTool(ctx)
+	// Sub-agents cannot launch sub-agents; see agentTool.
+	if !isSubAgent && slices.Contains(agent.AllowedTools, AgentToolName) {
+		agentTool, err := c.agentTool(ctx, agent)
 		if err != nil {
 			return nil, err
 		}
@@ -969,12 +970,13 @@ func (c *coordinator) buildTools(ctx context.Context, agent config.Agent, isSubA
 		return strings.Compare(a.Info().Name, b.Info().Name)
 	})
 
-	// Wrap tools with hook interception for the top-level agent only.
-	// Sub-agents (the `agent` task tool, `agentic_fetch`, etc.) run
+	// Read-only sub-agents (the task and plan types, `agentic_fetch`) run
 	// without hook interception to avoid firing the user's hook N times
-	// per delegated turn. The top-level invocation of the sub-agent tool
-	// itself is still wrapped from the coder's side.
-	filteredTools = wrapToolsWithHooks(filteredTools, hookRunner, isSubAgent)
+	// per delegated turn. A coder sub-agent can edit files and run
+	// commands, so its tools are hooked like the top-level agent's:
+	// otherwise delegating would be a way around a hook that guards them.
+	skipHooks := isSubAgent && agent.ID != config.AgentCoder
+	filteredTools = wrapToolsWithHooks(filteredTools, hookRunner, skipHooks)
 
 	return filteredTools, nil
 }

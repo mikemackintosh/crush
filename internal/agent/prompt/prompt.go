@@ -167,16 +167,20 @@ func expandPath(path string, store *config.ConfigStore) string {
 }
 
 // loadContextFiles loads and deduplicates context files from a list of paths.
-// Their imports are limited to root, unless that is empty.
-func loadContextFiles(paths []string, root string, store *config.ConfigStore) map[string][]ContextFile {
-	files := map[string][]ContextFile{}
+// Their imports are limited to root, unless that is empty. The order is that
+// of paths every time, as providers only reuse a cached prompt that starts
+// with exactly the same text.
+func loadContextFiles(paths []string, root string, store *config.ConfigStore) []ContextFile {
+	var files []ContextFile
+	seen := map[string]bool{}
 	for _, pth := range paths {
 		expanded := expandPath(pth, store)
 		pathKey := strings.ToLower(expanded)
-		if _, ok := files[pathKey]; ok {
+		if seen[pathKey] {
 			continue
 		}
-		files[pathKey] = processContextPath(expanded, root, store)
+		seen[pathKey] = true
+		files = append(files, processContextPath(expanded, root, store)...)
 	}
 	return files
 }
@@ -244,12 +248,8 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 		}
 	}
 
-	for _, files := range contextFiles {
-		data.ContextFiles = append(data.ContextFiles, files...)
-	}
-	for _, files := range globalContextFiles {
-		data.GlobalContextFiles = append(data.GlobalContextFiles, files...)
-	}
+	data.ContextFiles = contextFiles
+	data.GlobalContextFiles = globalContextFiles
 
 	// Load auto-memory file if it exists.
 	if cfg.Options.MemoryFile != "" {

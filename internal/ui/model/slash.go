@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/crush/internal/config"
+	"github.com/charmbracelet/crush/internal/plugins"
 	"github.com/charmbracelet/crush/internal/session"
 	"github.com/charmbracelet/crush/internal/ui/util"
 )
@@ -76,8 +77,37 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.openAgentsView(), true
 	case "worktree":
 		return m.createWorktree(arg), true
+	case "plugins":
+		return m.listPlugins(), true
 	}
 	return nil, false
+}
+
+// listPlugins discovers and displays installed plugins.
+func (m *UI) listPlugins() tea.Cmd {
+	return func() tea.Msg {
+		dirs := plugins.PluginDirs()
+		found, err := plugins.Discover(dirs)
+		if err != nil {
+			return util.ReportError(err)()
+		}
+		if len(found) == 0 {
+			return util.NewInfoMsg("No plugins installed.\nInstall plugins to ~/.config/crush/plugins/<name>/plugin.json")
+		}
+		lines := make([]string, 0, len(found))
+		for _, p := range found {
+			version := p.Version
+			if version == "" {
+				version = "unversioned"
+			}
+			desc := p.Description
+			if desc == "" {
+				desc = "no description"
+			}
+			lines = append(lines, fmt.Sprintf("- %s v%s: %s", p.Name, version, desc))
+		}
+		return util.NewInfoMsg(strings.Join(lines, "\n"))
+	}
 }
 
 // createWorktree creates a new git worktree for isolated parallel work.

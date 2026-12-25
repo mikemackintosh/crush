@@ -208,7 +208,7 @@ func TestToggleInputMode(t *testing.T) {
 	t.Parallel()
 	ui, ws := newPlanUI(t, "sess-1")
 	ui.mode = uiInputModeCode
-	// Cycle: code -> plan -> acceptEdits -> auto -> code.
+	// Cycle: code -> plan -> acceptEdits -> auto -> YOLO -> code.
 	for _, want := range []struct {
 		mode uiInputMode
 		yolo bool
@@ -216,6 +216,7 @@ func TestToggleInputMode(t *testing.T) {
 		{uiInputModePlan, false},
 		{uiInputModeAcceptEdits, false},
 		{uiInputModeAuto, false},
+		{uiInputModeCode, true},
 		{uiInputModeCode, false},
 	} {
 		applyModeSwitchMsg(ui, ui.toggleInputMode())
@@ -712,27 +713,15 @@ func TestGeneratedPlanContinuationIsHidden(t *testing.T) {
 	require.Equal(t, []string{"Implement the plan.", "Implement the plan."}, ws.runPrompts)
 }
 
-func TestToggleInputModePreservesExistingYOLOOnEntry(t *testing.T) {
-	t.Parallel()
-	u, ws := newPlanUI(t, "sess-1")
-	u.mode = uiInputModeCode
-	ws.yolo = true
-	applyModeSwitchMsg(u, u.toggleInputMode())
-	require.Equal(t, uiInputModePlan, u.mode)
-	require.True(t, ws.yolo)
-}
-
-func TestSwitchPlanToYolo(t *testing.T) {
+func TestToggleYoloFromPlan(t *testing.T) {
 	t.Parallel()
 	for _, carriedYolo := range []bool{false, true} {
 		u, ws := newPlanUI(t, "sess-1")
 		ws.yolo = carriedYolo
-		u.cycleYolo = carriedYolo
 
-		applyModeSwitchMsg(u, u.switchPlanToYolo())
+		applyModeSwitchMsg(u, u.toggleYolo())
 		require.Equal(t, uiInputModeCode, u.mode, "activating YOLO leaves plan mode")
 		require.True(t, ws.yolo, "YOLO ends up enabled regardless of the carried state")
-		require.False(t, u.cycleYolo, "explicit activation must not be undone by the Shift+Tab cycle")
 		require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
 	}
 }

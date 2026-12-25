@@ -81,8 +81,47 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.listPlugins(), true
 	case "hooks":
 		return m.listHooks(), true
+	case "init":
+		return m.triggerInit(), true
+	case "schedule", "loop":
+		return m.schedulePrompt(arg), true
 	}
 	return nil, false
+}
+
+// schedulePrompt sends a prompt after a delay, enabling simple polling/looping.
+// Usage: /schedule <duration> <prompt> e.g. "/schedule 5m check build status"
+func (m *UI) schedulePrompt(arg string) tea.Cmd {
+	if arg == "" {
+		return util.ReportError(errors.New("usage: /schedule <duration> <prompt>\nExample: /schedule 5m check for new issues"))
+	}
+
+	parts := strings.SplitN(arg, " ", 2)
+	if len(parts) < 2 {
+		return util.ReportError(errors.New("usage: /schedule <duration> <prompt>"))
+	}
+
+	duration, err := time.ParseDuration(parts[0])
+	if err != nil {
+		return util.ReportError(fmt.Errorf("invalid duration %q: %w", parts[0], err))
+	}
+
+	prompt := parts[1]
+
+	return func() tea.Msg {
+		time.Sleep(duration)
+		return sendMessageMsg{Content: prompt}
+	}
+}
+
+// triggerInit switches to the project initialization view, which analyzes
+// the codebase and generates/updates the context file (AGENTS.md by default).
+func (m *UI) triggerInit() tea.Cmd {
+	if m.state == uiInitialize {
+		return util.ReportInfo("Already in initialization mode")
+	}
+	m.state = uiInitialize
+	return nil
 }
 
 // listHooks displays configured lifecycle hooks.

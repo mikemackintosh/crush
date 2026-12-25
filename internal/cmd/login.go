@@ -210,9 +210,16 @@ func loginDevice(ws workspace.Workspace, providerID string, force bool) error {
 	}
 	name := cmp.Or(pc.Name, providerID)
 	if !force && pc.OAuthToken != nil {
-		fmt.Printf("You are already logged in to %s.\n", name)
-		fmt.Println("Use --force to re-authenticate.")
-		return nil
+		// A saved token only counts if it still refreshes. A dead one
+		// (revoked, or its client forgotten by the server) falls through
+		// to a fresh sign-in so nobody has to know about --force.
+		err := ws.RefreshOAuthToken(getLoginContext(), config.ScopeGlobal, providerID)
+		if err == nil {
+			fmt.Printf("You are already logged in to %s.\n", name)
+			fmt.Println("Use --force to re-authenticate.")
+			return nil
+		}
+		fmt.Printf("Your saved sign-in to %s no longer works; signing in again.\n", name)
 	}
 
 	opts, err := pc.DeviceAuthOptions(ws.Resolver())

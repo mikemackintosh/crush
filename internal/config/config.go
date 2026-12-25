@@ -241,17 +241,13 @@ func (c *ProviderConfig) DeviceAuthOptions(resolver VariableResolver) (device.Op
 	if err != nil {
 		return device.Options{}, fmt.Errorf("resolve oauth_client_secret: %w", err)
 	}
-	opts := device.Options{
+	return device.Options{
 		Issuer:       c.OAuthIssuer,
 		ResourceURL:  c.BaseURL,
 		Scope:        c.OAuthScope,
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
-	}
-	if c.OAuthToken != nil {
-		opts.Client = c.OAuthToken.Client
-	}
-	return opts, nil
+	}, nil
 }
 
 type MCPType string

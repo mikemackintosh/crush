@@ -236,27 +236,16 @@ func TestRefreshToken_SendsResource(t *testing.T) {
 	require.Equal(t, "https://gw.example", f.refreshForm["resource"])
 }
 
-func TestNewFlow_ReusesSavedRegistration(t *testing.T) {
+func TestNewFlow_EveryLoginRegisters(t *testing.T) {
 	t.Parallel()
 	f := newFakeServer(t)
 
-	saved := &oauth.OAuthClient{ClientID: "saved", TokenURL: f.url("/token"), AuthStyle: int(oauth2.AuthStyleInParams)}
-	flow, err := NewFlow(context.Background(), Options{Issuer: f.srv.URL, Client: saved})
-	require.NoError(t, err)
-	require.Equal(t, int32(0), f.registrations.Load())
-	require.Equal(t, "saved", flow.Client().ClientID)
-	require.Equal(t, f.url("/device"), flow.Client().AuthURL)
-}
-
-func TestNewFlow_StaleRegistrationIsReplaced(t *testing.T) {
-	t.Parallel()
-	f := newFakeServer(t)
-
-	saved := &oauth.OAuthClient{ClientID: "saved", TokenURL: "https://other.example/token"}
-	flow, err := NewFlow(context.Background(), Options{Issuer: f.srv.URL, Client: saved})
-	require.NoError(t, err)
-	require.Equal(t, int32(1), f.registrations.Load())
-	require.Equal(t, "dyn-client", flow.Client().ClientID)
+	for range 2 {
+		flow, err := NewFlow(context.Background(), Options{Issuer: f.srv.URL})
+		require.NoError(t, err)
+		require.Equal(t, "dyn-client", flow.Client().ClientID)
+	}
+	require.Equal(t, int32(2), f.registrations.Load())
 }
 
 func TestNewFlow_PreRegisteredClientSkipsRegistration(t *testing.T) {

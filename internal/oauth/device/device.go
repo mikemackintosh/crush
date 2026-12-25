@@ -56,13 +56,9 @@ type Options struct {
 	// Scope is the space-separated scope string to request.
 	Scope string
 	// ClientID and ClientSecret name a pre-registered client. When
-	// ClientID is empty a client is registered dynamically.
+	// ClientID is empty every login registers a client dynamically.
 	ClientID     string
 	ClientSecret string
-	// Client is a registration from an earlier login. It is reused when
-	// its token endpoint still matches the discovered server so a fresh
-	// login does not register yet another client.
-	Client *oauth.OAuthClient
 }
 
 // Metadata is the subset of authorization server metadata (RFC 8414)
@@ -476,8 +472,8 @@ func RefreshToken(ctx context.Context, tok *oauth.Token) (*oauth.Token, error) {
 }
 
 // resolveClient picks the client registration for opts: a configured
-// client ID, then a saved registration for the same token endpoint, then
-// a fresh dynamic registration.
+// client ID, otherwise a fresh dynamic registration. A saved registration
+// is only used to refresh the token it issued, never for a new login.
 func resolveClient(ctx context.Context, meta *Metadata, opts Options) (*oauth.OAuthClient, error) {
 	if opts.ClientID != "" {
 		return &oauth.OAuthClient{
@@ -487,11 +483,6 @@ func resolveClient(ctx context.Context, meta *Metadata, opts Options) (*oauth.OA
 			TokenURL:     meta.TokenEndpoint,
 			AuthStyle:    int(authStyle("", opts.ClientSecret != "")),
 		}, nil
-	}
-	if c := opts.Client; c != nil && c.ClientID != "" && c.TokenURL == meta.TokenEndpoint {
-		reuse := *c
-		reuse.AuthURL = meta.DeviceAuthorizationEndpoint
-		return &reuse, nil
 	}
 	return Register(ctx, meta, opts.Scope)
 }

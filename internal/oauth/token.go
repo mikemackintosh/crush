@@ -92,10 +92,13 @@ func (e *TokenExchangeError) Error() string {
 	return fmt.Sprintf("token exchange failed: status %d body %q", e.StatusCode, e.Body)
 }
 
-// IsRefreshTokenRevoked reports whether the exchange failed because the
-// refresh token was revoked or invalidated by the provider. This indicates
-// that interactive re-authentication is required.
+// IsRefreshTokenRevoked reports whether the exchange failed in a way no
+// retry can fix: the refresh token was revoked or invalidated, or the
+// server no longer recognises the client that holds it (e.g. its dynamic
+// registrations were reset). Interactive re-authentication is required.
 func (e *TokenExchangeError) IsRefreshTokenRevoked() bool {
 	return strings.Contains(e.Body, "revoked") ||
-		strings.Contains(e.Body, "invalid_grant")
+		strings.Contains(e.Body, "invalid_grant") ||
+		strings.Contains(e.Body, "invalid_client") ||
+		strings.Contains(e.Body, "unauthorized_client")
 }

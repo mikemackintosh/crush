@@ -122,7 +122,6 @@ func TestProviderConfig_DeviceAuthOptions(t *testing.T) {
 	require.Equal(t, "https://gw.example/v1", opts.ResourceURL)
 	require.Equal(t, "llm offline_access", opts.Scope)
 	require.Equal(t, "cid-from-env", opts.ClientID)
-	require.Equal(t, "saved", opts.Client.ClientID)
 
 	require.False(t, (&ProviderConfig{}).UsesDeviceAuth())
 	require.True(t, (&ProviderConfig{OAuthDevice: true}).UsesDeviceAuth())

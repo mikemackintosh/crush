@@ -77,6 +77,11 @@ func NewMultiEditTool(
 
 			params.FilePath = filepathext.SmartJoin(workingDir, params.FilePath)
 
+			// Verify the path doesn't escape the working directory via symlinks.
+			if err := CheckSymlinkEscape(params.FilePath, workingDir); err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
+
 			// Validate all edits before applying any
 			if err := validateEdits(params.Edits); err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil

@@ -764,9 +764,20 @@ type Agent struct {
 }
 
 type Tools struct {
-	Ls   ToolLs   `json:"ls,omitzero"`
-	Grep ToolGrep `json:"grep,omitzero"`
-	Glob ToolGlob `json:"glob,omitzero"`
+	Ls      ToolLs      `json:"ls,omitzero"`
+	Grep    ToolGrep    `json:"grep,omitzero"`
+	Glob    ToolGlob    `json:"glob,omitzero"`
+	Sandbox ToolSandbox `json:"sandbox,omitzero"`
+}
+
+// ToolSandbox configures bash command restrictions beyond the built-in block list.
+type ToolSandbox struct {
+	// BlockedCommands adds commands to the deny list (e.g., "rm", "sudo").
+	BlockedCommands []string `json:"blocked_commands,omitempty" jsonschema:"description=Additional commands to block from execution,example=rm,example=sudo"`
+	// AllowedPaths restricts write operations to these path prefixes. Empty means no restriction.
+	AllowedPaths []string `json:"allowed_paths,omitempty" jsonschema:"description=Path prefixes that shell commands may write to,example=.,example=/tmp"`
+	// StripEnv removes sensitive environment variables before exec.
+	StripEnv bool `json:"strip_env,omitempty" jsonschema:"description=Remove API keys and tokens from shell environment,default=false"`
 }
 
 type ToolLs struct {

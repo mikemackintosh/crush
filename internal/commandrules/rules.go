@@ -283,7 +283,8 @@ func literal(word *syntax.Word) (string, bool) {
 			return "", false
 		}
 	}
-	value, err := expand.Literal(nil, word)
+	// A nil config would be shared, and written to, by every caller.
+	value, err := expand.Literal(&expand.Config{}, word)
 	return value, err == nil
 }
 

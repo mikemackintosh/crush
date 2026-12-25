@@ -3,6 +3,7 @@ package shell
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,4 +40,15 @@ func TestBlockedCommandsBehindOthers(t *testing.T) {
 		_, err := run(t, command)
 		require.NoError(t, err, command)
 	}
+}
+
+// Background jobs check their commands at the same time. Only the race
+// detector can fail this test.
+func TestCommandsInConcurrently(t *testing.T) {
+	t.Parallel()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { commandsIn([]string{"sh", "-c", "echo a 'b'"}) })
+	}
+	wg.Wait()
 }

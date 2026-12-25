@@ -149,7 +149,8 @@ func appendScript(found [][]string, script string, depth int) [][]string {
 		args := make([]string, len(call.Args))
 		for i, word := range call.Args {
 			// A word that depends on running something stays empty.
-			args[i], _ = expand.Literal(nil, word)
+			// A nil config would be shared, and written to, by every caller.
+			args[i], _ = expand.Literal(&expand.Config{}, word)
 		}
 		found = appendCommands(found, args, depth)
 		return true

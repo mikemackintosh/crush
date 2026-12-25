@@ -135,6 +135,10 @@ var bannedCommands = []string{
 	"systemctl",
 	"umount",
 
+	// Critical destructive operations — these cannot be overridden by any allow rule.
+	"rm",
+	"rmdir",
+
 	// Network configuration
 	"firewall-cmd",
 	"ifconfig",

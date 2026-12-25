@@ -166,6 +166,9 @@ func NewWriteTool(
 			notifyLSPs(ctx, lspManager, params.FilePath)
 
 			result := fmt.Sprintf("File successfully written: %s", filePath)
+			if warning := ProtectedPathWarning(filePath); warning != "" {
+				result += "\n" + warning
+			}
 			result = fmt.Sprintf("<result>\n%s\n</result>", result)
 			result += getDiagnostics(filePath, lspManager)
 			return fantasy.WithResponseMetadata(

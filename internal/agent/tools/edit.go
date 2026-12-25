@@ -443,8 +443,12 @@ func replaceContent(edit editContext, filePath, oldString, newString string, rep
 		return fantasy.ToolResponse{}, err
 	}
 
+	msg := withWhitespaceNote("Content replaced in file: "+filePath, whitespaceCorrected)
+	if warning := ProtectedPathWarning(filePath); warning != "" {
+		msg += "\n" + warning
+	}
 	return fantasy.WithResponseMetadata(
-		fantasy.NewTextResponse(withWhitespaceNote("Content replaced in file: "+filePath, whitespaceCorrected)),
+		fantasy.NewTextResponse(msg),
 		EditResponseMetadata{
 			OldContent: oldContent,
 			NewContent: writeContent,

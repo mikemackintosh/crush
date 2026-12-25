@@ -132,7 +132,7 @@ type testWorkspace struct {
 	yolo              bool
 	runHidden         []bool
 	cancelCalls       []string
-	autoApproveCalls  []string
+	autoApproved      map[string]bool
 }
 
 func (w *testWorkspace) Config() *config.Config {
@@ -170,9 +170,10 @@ func (w *testWorkspace) AgentCancel(sessionID string) {
 }
 
 func (w *testWorkspace) PermissionAutoApproveSession(sessionID string, enable bool) {
-	if enable {
-		w.autoApproveCalls = append(w.autoApproveCalls, sessionID)
+	if w.autoApproved == nil {
+		w.autoApproved = map[string]bool{}
 	}
+	w.autoApproved[sessionID] = enable
 }
 
 func (w *testWorkspace) AgentReadyErr() error {
@@ -201,18 +202,16 @@ func TestToggleInputMode(t *testing.T) {
 	ui.mode = uiInputModeCode
 	// New cycle: code -> plan -> auto -> code (no YOLO in the cycle anymore).
 	for _, want := range []struct {
-		mode    uiInputMode
-		yolo    bool
-		updates int
+		mode uiInputMode
+		yolo bool
 	}{
-		{uiInputModePlan, false, 1},
-		{uiInputModeAuto, false, 2},
-		{uiInputModeCode, false, 3},
+		{uiInputModePlan, false},
+		{uiInputModeAuto, false},
+		{uiInputModeCode, false},
 	} {
 		applyModeSwitchMsg(ui, ui.toggleInputMode())
 		require.Equal(t, want.mode, ui.mode)
 		require.Equal(t, want.yolo, ws.yolo)
-		require.Equal(t, want.updates, ws.updateCalls)
 	}
 }
 
@@ -528,49 +527,6 @@ func TestSetInputMode_SwitchesToPlan(t *testing.T) {
 	applyModeSwitchMsg(u, u.setInputMode(uiInputModePlan))
 	require.Equal(t, uiInputModePlan, u.mode)
 	require.Equal(t, config.AgentPlan, ws.setMainCalledWith)
-}
-
-// TestToggleInputMode_InterruptsRunWhenBusy verifies the mid-run mode flip:
-// instead of refusing while the agent works, Shift+Tab cancels the running
-// turn and switches mode immediately.
-func TestToggleInputMode_InterruptsRunWhenBusy(t *testing.T) {
-	t.Parallel()
-	u, ws := newPlanUI(t, "sess-1")
-	u.mode = uiInputModeCode
-	ws.agentReady = true
-	ws.agentBusy = true
-	// isAgentBusy reads the memoized cache, so seed it with the same value
-	// the workspace stub reports.
-	u.agentBusyCache.set(true)
-
-	cmd := u.toggleInputMode()
-	// The in-flight run was cancelled so the switch can apply now.
-	require.Equal(t, []string{"sess-1"}, ws.cancelCalls)
-	require.NotNil(t, cmd)
-
-	applyModeSwitchMsg(u, cmd)
-	require.Equal(t, uiInputModePlan, u.mode)
-	require.Equal(t, config.AgentPlan, ws.setMainCalledWith)
-}
-
-// TestSwitchPlanToYolo_InterruptsRunWhenBusy covers activating YOLO from plan
-// mode while a run is in flight: cancel the run, then land in YOLO coding.
-func TestSwitchPlanToYolo_InterruptsRunWhenBusy(t *testing.T) {
-	t.Parallel()
-	u, ws := newPlanUI(t, "sess-1")
-	// newPlanUI starts in plan mode.
-	ws.agentReady = true
-	ws.agentBusy = true
-	u.agentBusyCache.set(true)
-
-	cmd := u.switchPlanToYolo()
-	require.Equal(t, []string{"sess-1"}, ws.cancelCalls)
-	require.NotNil(t, cmd)
-
-	applyModeSwitchMsg(u, cmd)
-	require.Equal(t, uiInputModeCode, u.mode, "activating YOLO leaves plan mode")
-	require.True(t, ws.yolo, "YOLO ends up enabled")
-	require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
 }
 
 // TestToggleInputMode_ModeSwitchingGuard keeps the re-entrancy guard: a second

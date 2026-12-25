@@ -66,9 +66,12 @@ func (s *Status) SetMode(mode uiInputMode, yolo bool) {
 func (s *Status) modeBadge() string {
 	t := s.com.Styles
 	// Mirror the editor prompt precedence: planning wins over YOLO, which
-	// can be carried into plan mode.
+	// can be carried into plan mode. Auto mode is its own tier.
 	if s.inputMode == uiInputModePlan {
 		return t.Status.ModeBadgePlan.String()
+	}
+	if s.inputMode == uiInputModeAuto {
+		return t.Status.ModeBadgeAuto.String()
 	}
 	if s.yolo {
 		return t.Status.ModeBadgeYolo.String()

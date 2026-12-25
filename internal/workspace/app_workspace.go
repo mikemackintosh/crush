@@ -276,6 +276,14 @@ func (w *AppWorkspace) PermissionSetSkipRequests(skip bool) {
 	w.app.Permissions.SetSkipRequests(skip)
 }
 
+func (w *AppWorkspace) PermissionAutoApproveSession(sessionID string, enable bool) {
+	if enable {
+		w.app.Permissions.AutoApproveSession(sessionID)
+	} else {
+		w.app.Permissions.DisableAutoApproveSession(sessionID)
+	}
+}
+
 // -- Questions --
 
 func (w *AppWorkspace) QuestionAnswer(responses []question.Answer) bool {

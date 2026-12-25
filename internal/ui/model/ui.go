@@ -121,6 +121,7 @@ type uiInputMode uint8
 const (
 	uiInputModeCode uiInputMode = iota
 	uiInputModePlan
+	uiInputModeAuto
 )
 
 type openEditorMsg struct {
@@ -3745,7 +3746,7 @@ func (m *UI) View() tea.View {
 	}
 	v.MouseMode = mouseMode(m.mouseEnabled, m.activeInline != nil)
 	v.ReportFocus = m.caps.ReportFocusEvents
-	v.WindowTitle = "crush " + home.Short(m.com.Workspace.WorkingDir())
+	v.WindowTitle = "crush " + home.Short(m.com.Workspace.WorkingDir()) + m.titleModeSuffix()
 
 	key, cacheable := m.currentFrameKey()
 	if cacheable {
@@ -4631,6 +4632,40 @@ func (m *UI) interruptRunForModeSwitch() {
 	m.invalidateBusyCaches()
 }
 
+// enableAutoApprove turns on session-scoped auto-approval (visible grant
+// notifications, unlike YOLO which silently skips). Called when entering auto
+// mode via Shift+Tab.
+func (m *UI) enableAutoApprove() {
+	if m.hasSession() {
+		m.com.Workspace.PermissionAutoApproveSession(m.session.ID, true)
+	}
+}
+
+// disableAutoApprove turns off session-scoped auto-approval. Called when
+// leaving auto mode.
+func (m *UI) disableAutoApprove() {
+	if m.hasSession() {
+		m.com.Workspace.PermissionAutoApproveSession(m.session.ID, false)
+	}
+}
+
+// titleModeSuffix returns a bracketed mode suffix for the terminal title.
+// Returns "" in default code mode (no YOLO), " [plan]", " [auto]", or
+// " [yolo]" otherwise. When both auto/plan and YOLO are active, the input
+// mode wins since it's the primary state.
+func (m *UI) titleModeSuffix() string {
+	switch m.mode {
+	case uiInputModePlan:
+		return " [plan]"
+	case uiInputModeAuto:
+		return " [auto]"
+	}
+	if m.yoloModeCached() {
+		return " [yolo]"
+	}
+	return ""
+}
+
 func (m *UI) toggleInputMode() tea.Cmd {
 	if m.modeSwitching {
 		return util.ReportWarn("Input mode switch in progress, please wait...")
@@ -4640,22 +4675,28 @@ func (m *UI) toggleInputMode() tea.Cmd {
 	if m.isAgentBusy() {
 		m.interruptRunForModeSwitch()
 	}
-	if m.mode == uiInputModePlan {
-		// Second step of the Shift+Tab cycle: plan -> YOLO. Enabling YOLO
-		// here is the only case where the cycle may disable it again.
-		if !m.com.Workspace.PermissionSkipRequests() {
+	switch m.mode {
+	case uiInputModePlan:
+		// plan -> auto: enable session auto-approve (visible notifications).
+		m.enableAutoApprove()
+		return m.setInputMode(uiInputModeAuto)
+	case uiInputModeAuto:
+		// auto -> code: disable auto-approve, clear YOLO if cycle set it.
+		m.disableAutoApprove()
+		if m.com.Workspace.PermissionSkipRequests() && m.cycleYolo {
 			m.toggleYoloMode()
-			m.cycleYolo = true
+			return util.ReportInfo("input mode: code")
 		}
 		return m.setInputMode(uiInputModeCode)
+	default: // code
+		// Only the cycle may turn YOLO back off: YOLO the user enabled himself
+		// (Ctrl+Y, the command palette) survives entering plan mode.
+		if m.com.Workspace.PermissionSkipRequests() && m.cycleYolo {
+			m.toggleYoloMode()
+			return util.ReportInfo("input mode: code")
+		}
+		return m.setInputMode(uiInputModePlan)
 	}
-	// Only the cycle may turn YOLO back off: YOLO the user enabled himself
-	// (Ctrl+Y, the command palette) survives entering plan mode.
-	if m.com.Workspace.PermissionSkipRequests() && m.cycleYolo {
-		m.toggleYoloMode()
-		return util.ReportInfo("input mode: code")
-	}
-	return m.setInputMode(uiInputModePlan)
 }
 
 // switchPlanToYolo handles activating YOLO while in plan mode: YOLO is a
@@ -4685,6 +4726,7 @@ func (m *UI) switchPlanToYolo() tea.Cmd {
 const (
 	planModeBannerMsg = "Plan with Crush before generating any code."
 	yoloModeBannerMsg = "Skip permission prompts. System level commands will be blocked."
+	autoModeBannerMsg = "Auto-approve all tool permissions for this session."
 )
 
 func (m *UI) setInputMode(target uiInputMode) tea.Cmd {
@@ -4732,6 +4774,8 @@ func (m *UI) applyModeSwitch(msg modeSwitchedMsg) []tea.Cmd {
 	switch {
 	case msg.mode == uiInputModePlan:
 		cmds = append(cmds, util.CmdHandler(util.InfoMsg{Type: util.InfoTypePlan, Msg: planModeBannerMsg}))
+	case msg.mode == uiInputModeAuto:
+		cmds = append(cmds, util.CmdHandler(util.InfoMsg{Type: util.InfoTypeYolo, Msg: autoModeBannerMsg}))
 	case msg.yolo:
 		cmds = append(cmds, util.CmdHandler(util.InfoMsg{Type: util.InfoTypeYolo, Msg: yoloModeBannerMsg}))
 	default:

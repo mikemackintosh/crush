@@ -79,6 +79,7 @@ type Service interface {
 	Deny(permission PermissionRequest) bool
 	Request(ctx context.Context, opts CreatePermissionRequest) (bool, error)
 	AutoApproveSession(sessionID string)
+	DisableAutoApproveSession(sessionID string)
 	SetSkipRequests(skip bool)
 	SkipRequests() bool
 	SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification]
@@ -280,6 +281,12 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 func (s *permissionService) AutoApproveSession(sessionID string) {
 	s.autoApproveSessionsMu.Lock()
 	s.autoApproveSessions[sessionID] = true
+	s.autoApproveSessionsMu.Unlock()
+}
+
+func (s *permissionService) DisableAutoApproveSession(sessionID string) {
+	s.autoApproveSessionsMu.Lock()
+	delete(s.autoApproveSessions, sessionID)
 	s.autoApproveSessionsMu.Unlock()
 }
 

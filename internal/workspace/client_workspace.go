@@ -413,6 +413,12 @@ func (w *ClientWorkspace) PermissionSetSkipRequests(skip bool) {
 	_ = w.client.SetPermissionsSkipRequests(context.Background(), w.workspaceID(), skip)
 }
 
+// PermissionAutoApproveSession is a no-op in client/server mode because the
+// permission service runs server-side and no HTTP endpoint exists for it yet.
+// Auto mode only works in local (AppWorkspace) sessions for now.
+func (w *ClientWorkspace) PermissionAutoApproveSession(_ string, _ bool) {
+}
+
 // -- Questions --
 
 // QuestionAnswer submits answers for a question via the client SDK.

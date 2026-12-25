@@ -121,6 +121,7 @@ type uiInputMode uint8
 const (
 	uiInputModeCode uiInputMode = iota
 	uiInputModePlan
+	uiInputModeAcceptEdits
 	uiInputModeAuto
 )
 
@@ -4658,6 +4659,8 @@ func (m *UI) titleModeSuffix() string {
 	switch m.mode {
 	case uiInputModePlan:
 		return " [plan]"
+	case uiInputModeAcceptEdits:
+		return " [edits]"
 	case uiInputModeAuto:
 		return " [auto]"
 	}
@@ -4667,8 +4670,9 @@ func (m *UI) titleModeSuffix() string {
 	return ""
 }
 
-// agentForMode names the agent that serves an input mode. Auto is the coder
-// with its permission prompts answered; only planning is a different agent.
+// agentForMode names the agent that serves an input mode. Edits and auto are
+// the coder with some or all of its permission prompts answered; only
+// planning is a different agent.
 func agentForMode(mode uiInputMode) string {
 	if mode == uiInputModePlan {
 		return config.AgentPlan
@@ -4682,10 +4686,10 @@ type pendingMode struct {
 	yolo bool // Turn YOLO on along with it.
 }
 
-// toggleInputMode moves to the next mode: code, plan, auto, code.
+// toggleInputMode moves to the next mode: code, plan, edits, auto, code.
 //
-// It never stops a run. While the coder works the cycle is code and auto
-// only, since planning is another agent and cannot take over a run halfway.
+// It never stops a run. While the coder works the cycle leaves plan out,
+// since planning is another agent and cannot take over a run halfway.
 func (m *UI) toggleInputMode() tea.Cmd {
 	if m.modeSwitching {
 		return util.ReportWarn("Input mode switch in progress, please wait...")
@@ -4696,6 +4700,8 @@ func (m *UI) toggleInputMode() tea.Cmd {
 	}
 	switch from {
 	case uiInputModePlan:
+		return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
+	case uiInputModeAcceptEdits:
 		return m.switchMode(pendingMode{mode: uiInputModeAuto})
 	case uiInputModeAuto:
 		return m.switchMode(pendingMode{mode: uiInputModeCode})
@@ -4707,7 +4713,7 @@ func (m *UI) toggleInputMode() tea.Cmd {
 			return util.ReportInfo("input mode: code")
 		}
 		if m.isAgentBusy() && m.mode != uiInputModePlan {
-			return m.switchMode(pendingMode{mode: uiInputModeAuto})
+			return m.switchMode(pendingMode{mode: uiInputModeAcceptEdits})
 		}
 		return m.switchMode(pendingMode{mode: uiInputModePlan})
 	}
@@ -4735,6 +4741,8 @@ func (m *UI) switchMode(target pendingMode) tea.Cmd {
 			name = "Yolo mode"
 		case target.mode == uiInputModePlan:
 			name = "Plan mode"
+		case target.mode == uiInputModeAcceptEdits:
+			name = "Edit mode"
 		case target.mode == uiInputModeAuto:
 			name = "Auto mode"
 		}
@@ -4754,23 +4762,29 @@ func (m *UI) applyPendingMode() tea.Cmd {
 	return m.switchMode(*m.pendingMode)
 }
 
-// enterMode makes mode the current one. Auto-approval follows it here and
-// nowhere else, so the badge and what is really approved cannot disagree.
+// enterMode makes mode the current one, approvals included.
 func (m *UI) enterMode(mode uiInputMode) {
-	if m.hasSession() && (mode == uiInputModeAuto) != (m.mode == uiInputModeAuto) {
-		m.com.Workspace.PermissionAutoApproveSession(m.session.ID, mode == uiInputModeAuto)
-	}
 	m.mode = mode
+	m.approveForMode()
 	m.setEditorPrompt(m.yoloModeCached())
 }
 
-// adoptNewSession makes a session created by the first prompt current. Auto
-// mode may have been chosen before there was a session to approve.
+// approveForMode sets what the session approves by itself to match the mode.
+// It is the only place that does, so the badge and what is really approved
+// cannot disagree.
+func (m *UI) approveForMode() {
+	if !m.hasSession() {
+		return
+	}
+	m.com.Workspace.PermissionAcceptEditSession(m.session.ID, m.mode == uiInputModeAcceptEdits)
+	m.com.Workspace.PermissionAutoApproveSession(m.session.ID, m.mode == uiInputModeAuto)
+}
+
+// adoptNewSession makes a session created by the first prompt current. The
+// mode may have been chosen before there was a session to approve for.
 func (m *UI) adoptNewSession(sess session.Session) {
 	m.session = &sess
-	if m.mode == uiInputModeAuto {
-		m.com.Workspace.PermissionAutoApproveSession(sess.ID, true)
-	}
+	m.approveForMode()
 }
 
 // switchPlanToYolo handles activating YOLO while in plan mode: YOLO is a
@@ -4790,9 +4804,10 @@ func (m *UI) switchPlanToYolo() tea.Cmd {
 
 // Mode banner copy shown in the status bar after switching modes.
 const (
-	planModeBannerMsg = "Plan with Crush before generating any code."
-	yoloModeBannerMsg = "Skip permission prompts. System level commands will be blocked."
-	autoModeBannerMsg = "Auto-approve all tool permissions for this session."
+	planModeBannerMsg  = "Plan with Crush before generating any code."
+	yoloModeBannerMsg  = "Skip permission prompts. System level commands will be blocked."
+	editsModeBannerMsg = "Auto-approve file edits for this session. Everything else still asks."
+	autoModeBannerMsg  = "Auto-approve all tool permissions for this session."
 )
 
 // setInputMode switches to the agent that serves target.
@@ -4847,6 +4862,8 @@ func (m *UI) modeBanner(mode uiInputMode, yolo bool) tea.Cmd {
 	switch {
 	case mode == uiInputModePlan:
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypePlan, Msg: planModeBannerMsg})
+	case mode == uiInputModeAcceptEdits:
+		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeEdits, Msg: editsModeBannerMsg})
 	case mode == uiInputModeAuto:
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeAuto, Msg: autoModeBannerMsg})
 	case yolo:
@@ -5761,13 +5778,13 @@ func (m *UI) handlePlanHandoff(rc notify.RunComplete) tea.Cmd {
 	return nil
 }
 
-// resetPlanModeState drops any pending plan handoff and, when plan or auto
-// mode is active, switches back to code mode. Used when the UI moves to a
-// different session, since both are scoped to the session they were enabled
-// in: auto left on would claim approvals the next session does not have.
+// resetPlanModeState drops any pending plan handoff and switches back to
+// code mode. Used when the UI moves to a different session, since the other
+// modes are scoped to the session they were enabled in: auto left on would
+// claim approvals the next session does not have.
 func (m *UI) resetPlanModeState() tea.Cmd {
 	m.pendingMode = nil
-	if m.mode == uiInputModeAuto {
+	if m.mode == uiInputModeAcceptEdits || m.mode == uiInputModeAuto {
 		m.enterMode(uiInputModeCode)
 	}
 	m.setPlanReadyPending("")

@@ -182,6 +182,7 @@ type Workspace interface {
 	// auto-approval (visible notifications, unlike SkipRequests which is
 	// silent). Used by the "auto" input mode.
 	PermissionAutoApproveSession(sessionID string, enable bool)
+	PermissionAcceptEditSession(sessionID string, enable bool)
 
 	// Questions
 	//

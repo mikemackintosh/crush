@@ -285,6 +285,14 @@ func (w *AppWorkspace) PermissionAutoApproveSession(sessionID string, enable boo
 	}
 }
 
+func (w *AppWorkspace) PermissionAcceptEditSession(sessionID string, enable bool) {
+	if enable {
+		w.app.Permissions.AcceptEditSession(sessionID)
+	} else {
+		w.app.Permissions.DisableAcceptEditSession(sessionID)
+	}
+}
+
 // -- Questions --
 
 func (w *AppWorkspace) QuestionAnswer(responses []question.Answer) bool {

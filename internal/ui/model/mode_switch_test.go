@@ -25,9 +25,16 @@ func TestToggleInputMode_KeepsTheRunGoing(t *testing.T) {
 	u, ws := newModeUI(t, uiInputModeCode, true)
 
 	info := u.toggleInputMode()().(util.InfoMsg)
+	require.Equal(t, uiInputModeAcceptEdits, u.mode, "in effect before any command runs")
+	require.Equal(t, util.InfoTypeEdits, info.Type)
+	require.True(t, ws.editsApproved["sess-1"])
+	require.False(t, ws.autoApproved["sess-1"])
+
+	info = u.toggleInputMode()().(util.InfoMsg)
 	require.Equal(t, util.InfoTypeAuto, info.Type, "auto must not announce itself as yolo")
-	require.Equal(t, uiInputModeAuto, u.mode, "in effect before any command runs")
+	require.Equal(t, uiInputModeAuto, u.mode)
 	require.True(t, ws.autoApproved["sess-1"])
+	require.False(t, ws.editsApproved["sess-1"])
 
 	u.toggleInputMode()
 	require.Equal(t, uiInputModeCode, u.mode)
@@ -38,15 +45,18 @@ func TestToggleInputMode_KeepsTheRunGoing(t *testing.T) {
 	require.False(t, u.modeSwitching)
 }
 
-// Auto approves edits, so it has to run the agent that can make them. It ran
-// the read-only planner.
-func TestAutoModeUsesTheCoder(t *testing.T) {
+// Edits and auto approve changes, so they have to run the agent that can make
+// them. Both ran the read-only planner.
+func TestApprovingModesUseTheCoder(t *testing.T) {
 	t.Parallel()
-	u, ws := newModeUI(t, uiInputModePlan, false)
-	applyModeSwitchMsg(u, u.toggleInputMode())
-	require.Equal(t, uiInputModeAuto, u.mode)
-	require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
-	require.True(t, ws.autoApproved["sess-1"])
+	for _, mode := range []uiInputMode{uiInputModeAcceptEdits, uiInputModeAuto} {
+		u, ws := newModeUI(t, uiInputModePlan, false)
+		applyModeSwitchMsg(u, u.switchMode(pendingMode{mode: mode}))
+		require.Equal(t, mode, u.mode)
+		require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
+		require.Equal(t, mode == uiInputModeAuto, ws.autoApproved["sess-1"])
+		require.Equal(t, mode == uiInputModeAcceptEdits, ws.editsApproved["sess-1"])
+	}
 }
 
 // The planner cannot become the coder halfway through a run, so leaving plan
@@ -56,7 +66,7 @@ func TestLeavingPlanWaitsForTheRun(t *testing.T) {
 	u, ws := newModeUI(t, uiInputModePlan, true)
 
 	info := u.toggleInputMode()().(util.InfoMsg)
-	require.Contains(t, info.Msg, "Auto mode starts when this run finishes")
+	require.Contains(t, info.Msg, "Edit mode starts when this run finishes")
 	require.Equal(t, uiInputModePlan, u.mode)
 	require.Empty(t, ws.autoApproved)
 	require.Nil(t, u.applyPendingMode(), "still running")
@@ -64,7 +74,7 @@ func TestLeavingPlanWaitsForTheRun(t *testing.T) {
 	ws.agentBusy = false
 	u.agentBusyCache.set(false)
 	applyModeSwitchMsg(u, u.applyPendingMode())
-	require.Equal(t, uiInputModeAuto, u.mode)
+	require.Equal(t, uiInputModeAcceptEdits, u.mode)
 	require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
 	require.Nil(t, u.pendingMode)
 	require.Empty(t, ws.cancelCalls)
@@ -74,6 +84,7 @@ func TestLeavingPlanWaitsForTheRun(t *testing.T) {
 func TestPendingModeCanBeTakenBack(t *testing.T) {
 	t.Parallel()
 	u, _ := newModeUI(t, uiInputModePlan, true)
+	u.toggleInputMode()
 	u.toggleInputMode()
 	u.toggleInputMode()
 	require.Equal(t, uiInputModeCode, u.pendingMode.mode)

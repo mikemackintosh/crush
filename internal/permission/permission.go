@@ -80,6 +80,8 @@ type Service interface {
 	Request(ctx context.Context, opts CreatePermissionRequest) (bool, error)
 	AutoApproveSession(sessionID string)
 	DisableAutoApproveSession(sessionID string)
+	AcceptEditSession(sessionID string)
+	DisableAcceptEditSession(sessionID string)
 	SetSkipRequests(skip bool)
 	SkipRequests() bool
 	SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification]
@@ -102,6 +104,8 @@ type permissionService struct {
 	pendingRequests       *csync.Map[string, chan bool]
 	autoApproveSessions   map[string]bool
 	autoApproveSessionsMu sync.RWMutex
+	acceptEditSessions    map[string]bool
+	acceptEditSessionsMu  sync.RWMutex
 	skip                  atomic.Bool
 	allowedTools          []string
 
@@ -210,6 +214,20 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 		ToolCallID: opts.ToolCallID,
 	})
 
+	// acceptEdits mode: auto-approve file edit tools but still prompt for
+	// bash, network, and other side-effectful operations.
+	s.acceptEditSessionsMu.RLock()
+	acceptEdit := s.acceptEditSessions[opts.SessionID]
+	s.acceptEditSessionsMu.RUnlock()
+
+	if acceptEdit && editTools[opts.ToolName] {
+		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
+			ToolCallID: opts.ToolCallID,
+			Granted:    true,
+		})
+		return true, nil
+	}
+
 	s.autoApproveSessionsMu.RLock()
 	autoApprove := s.autoApproveSessions[opts.SessionID]
 	s.autoApproveSessionsMu.RUnlock()
@@ -290,6 +308,28 @@ func (s *permissionService) DisableAutoApproveSession(sessionID string) {
 	s.autoApproveSessionsMu.Unlock()
 }
 
+func (s *permissionService) AcceptEditSession(sessionID string) {
+	s.acceptEditSessionsMu.Lock()
+	s.acceptEditSessions[sessionID] = true
+	s.acceptEditSessionsMu.Unlock()
+}
+
+func (s *permissionService) DisableAcceptEditSession(sessionID string) {
+	s.acceptEditSessionsMu.Lock()
+	delete(s.acceptEditSessions, sessionID)
+	s.acceptEditSessionsMu.Unlock()
+}
+
+// editTools names the tools that modify files or perform common
+// filesystem operations. Used by acceptEdits mode to auto-approve edits
+// while still prompting for bash, network, and other side-effectful tools.
+var editTools = map[string]bool{
+	"edit":       true,
+	"multiedit":  true,
+	"write":      true,
+	"lsp_rename": true,
+}
+
 func (s *permissionService) SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification] {
 	return s.notificationBroker.Subscribe(ctx)
 }
@@ -309,6 +349,7 @@ func NewPermissionService(workingDir string, skip bool, allowedTools []string) S
 		workingDir:          workingDir,
 		sessionPermissions:  csync.NewMap[PermissionKey, bool](),
 		autoApproveSessions: make(map[string]bool),
+		acceptEditSessions:  make(map[string]bool),
 		allowedTools:        allowedTools,
 		pendingRequests:     csync.NewMap[string, chan bool](),
 	}

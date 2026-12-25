@@ -1075,6 +1075,27 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Dialog.ListItem.InfoBlurred = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
 	s.Dialog.ListItem.InfoFocused = lipgloss.NewStyle().Foreground(o.fgBase)
 
+	// Dialog.Context
+	s.Dialog.Context.Kinds = []color.Color{
+		o.fgMostSubtle,   // System prompt and tools
+		o.warningSubtle,  // Summary
+		o.accent,         // User messages
+		o.attention,      // Files
+		o.secondary,      // Replies
+		o.infoMoreSubtle, // Thinking
+		o.planMoreSubtle, // Tool calls
+		o.primary,        // Tool results
+	}
+	s.Dialog.Context.Shade = o.bgBase
+	s.Dialog.Context.Highlight = o.fgBase
+	s.Dialog.Context.Free = lipgloss.NewStyle().Foreground(o.separator)
+	s.Dialog.Context.Reserve = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Dialog.Context.Marker = lipgloss.NewStyle().Foreground(o.warningSubtle)
+	s.Dialog.Context.Pointer = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Dialog.Context.Number = lipgloss.NewStyle().Foreground(o.fgBase).Bold(true)
+	s.Dialog.Context.Text = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Dialog.Context.Warning = lipgloss.NewStyle().Foreground(o.warning)
+
 	// Dialog.Models
 	s.Dialog.Models.ConfiguredText = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
 

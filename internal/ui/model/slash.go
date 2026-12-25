@@ -53,6 +53,15 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.switchFork(), true
 	case "fork":
 		return m.forkCurrentSession(arg), true
+	case "compact":
+		if arg != "" {
+			// The summary has no room for instructions; say so rather
+			// than drop them silently.
+			return util.ReportWarn("/compact takes no instructions; run it on its own"), true
+		}
+		return m.compactSession(), true
+	case "context":
+		return m.openContextDialog(), true
 	case "login":
 		return m.reauthenticateCurrent(arg), true
 	}

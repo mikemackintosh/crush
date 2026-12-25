@@ -184,6 +184,7 @@ type (
 
 	// sessionFilesUpdatesMsg is sent when the files for this session have been updated
 	sessionFilesUpdatesMsg struct {
+		sessionID    string
 		sessionFiles []SessionFile
 	}
 
@@ -937,12 +938,18 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateLayoutAndSize()
 
 	case sessionFilesUpdatesMsg:
-		m.sessionFiles = msg.sessionFiles
+		if m.session == nil || m.session.ID != msg.sessionID {
+			break
+		}
+		m.mergeSessionFiles(msg.sessionFiles)
 		var paths []string
 		for _, f := range msg.sessionFiles {
 			paths = append(paths, f.LatestVersion.Path)
 		}
 		cmds = append(cmds, m.startLSPs(paths))
+
+	case sessionFileCountedMsg:
+		m.applyFileCounts(msg)
 
 	case modeSwitchedMsg:
 		m.modeSwitching = false
@@ -1081,7 +1088,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// there is a number of things that could change the pills here so we want to re-render
 		m.renderPills()
 	case pubsub.Event[history.File]:
-		cmds = append(cmds, m.handleFileEvent(msg.Payload))
+		cmds = append(cmds, m.handleFileEvent(msg))
 	case pubsub.Event[app.LSPEvent]:
 		// Refresh the memoized LSP state off-thread: LSPGetStates is a
 		// synchronous HTTP round-trip in client/server mode and diagnostics

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/crush/internal/fsext"
 	"github.com/charmbracelet/crush/internal/history"
 	"github.com/charmbracelet/crush/internal/message"
+	"github.com/charmbracelet/crush/internal/pubsub"
 	"github.com/charmbracelet/crush/internal/session"
 	"github.com/charmbracelet/crush/internal/ui/common"
 	"github.com/charmbracelet/crush/internal/ui/styles"
@@ -168,24 +169,97 @@ func (m *UI) loadSessionFiles(sessionID string) ([]SessionFile, error) {
 	return sessionFiles, nil
 }
 
-// handleFileEvent processes file change events and updates the session file
-// list with new or updated file information.
-func (m *UI) handleFileEvent(file history.File) tea.Cmd {
+// sessionFileCountedMsg carries the line counts between two versions of a
+// file, named by their IDs.
+type sessionFileCountedMsg struct {
+	first, latest        string
+	additions, deletions int
+}
+
+// handleFileEvent updates the session file list for a file that changed. Only
+// that file is looked at: the history of a long session is far too large to
+// go through on every edit.
+func (m *UI) handleFileEvent(event pubsub.Event[history.File]) tea.Cmd {
+	file := event.Payload
 	if m.session == nil || file.SessionID != m.session.ID {
 		return nil
 	}
+	i := m.sessionFileIndex(file.Path)
+	if event.Type != pubsub.CreatedEvent {
+		if i >= 0 {
+			m.sessionFiles = slices.Delete(m.sessionFiles, i, i+1)
+		}
+		return m.reloadSessionFiles()
+	}
 
+	entry := SessionFile{FirstVersion: file, LatestVersion: file}
+	switch {
+	case i < 0 && file.Version != history.InitialVersion:
+		// There may be earlier versions that this list never heard of.
+		return m.reloadSessionFiles()
+	case i >= 0:
+		entry = m.sessionFiles[i]
+		if file.Version <= entry.LatestVersion.Version {
+			return nil
+		}
+		entry.LatestVersion = file
+		m.sessionFiles = slices.Delete(m.sessionFiles, i, i+1)
+	}
+	// Most recently changed first, with the old counts until the new are in.
+	m.sessionFiles = slices.Insert(m.sessionFiles, 0, entry)
+
+	first, latest := entry.FirstVersion, entry.LatestVersion
+	return tea.Batch(m.startLSPs([]string{file.Path}), func() tea.Msg {
+		_, additions, deletions := diff.GenerateDiff(first.Content, latest.Content, first.Path)
+		return sessionFileCountedMsg{first: first.ID, latest: latest.ID, additions: additions, deletions: deletions}
+	})
+}
+
+// applyFileCounts stores counts unless the file has changed again since.
+func (m *UI) applyFileCounts(msg sessionFileCountedMsg) {
+	for i, f := range m.sessionFiles {
+		if f.FirstVersion.ID == msg.first && f.LatestVersion.ID == msg.latest {
+			m.sessionFiles[i].Additions, m.sessionFiles[i].Deletions = msg.additions, msg.deletions
+		}
+	}
+}
+
+func (m *UI) sessionFileIndex(path string) int {
+	return slices.IndexFunc(m.sessionFiles, func(f SessionFile) bool { return f.LatestVersion.Path == path })
+}
+
+// reloadSessionFiles reads the session's whole file history again.
+func (m *UI) reloadSessionFiles() tea.Cmd {
+	sessionID := m.session.ID
 	return func() tea.Msg {
-		sessionFiles, err := m.loadSessionFiles(m.session.ID)
+		sessionFiles, err := m.loadSessionFiles(sessionID)
 		// could not load session files
 		if err != nil {
 			return util.NewErrorMsg(err)
 		}
 
 		return sessionFilesUpdatesMsg{
+			sessionID:    sessionID,
 			sessionFiles: sessionFiles,
 		}
 	}
+}
+
+// mergeSessionFiles replaces the session file list with one just loaded,
+// except for files that changed while it was being read.
+func (m *UI) mergeSessionFiles(loaded []SessionFile) {
+	var newer []SessionFile
+	for _, f := range m.sessionFiles {
+		i := slices.IndexFunc(loaded, func(l SessionFile) bool { return l.LatestVersion.Path == f.LatestVersion.Path })
+		if i >= 0 {
+			if loaded[i].LatestVersion.Version >= f.LatestVersion.Version {
+				continue
+			}
+			loaded = slices.Delete(loaded, i, i+1)
+		}
+		newer = append(newer, f)
+	}
+	m.sessionFiles = append(newer, loaded...)
 }
 
 // filesInfo renders the modified files section for the sidebar, showing files

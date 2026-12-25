@@ -131,6 +131,7 @@ type testWorkspace struct {
 	runPrompts        []string
 	yolo              bool
 	runHidden         []bool
+	cancelCalls       []string
 }
 
 func (w *testWorkspace) Config() *config.Config {
@@ -161,6 +162,10 @@ func (w *testWorkspace) AgentIsReady() bool {
 
 func (w *testWorkspace) AgentIsBusy() bool {
 	return w.agentBusy
+}
+
+func (w *testWorkspace) AgentCancel(sessionID string) {
+	w.cancelCalls = append(w.cancelCalls, sessionID)
 }
 
 func (w *testWorkspace) AgentReadyErr() error {
@@ -517,17 +522,58 @@ func TestSetInputMode_SwitchesToPlan(t *testing.T) {
 	require.Equal(t, config.AgentPlan, ws.setMainCalledWith)
 }
 
-func TestToggleInputMode_BlockedWhileAgentBusy(t *testing.T) {
+// TestToggleInputMode_InterruptsRunWhenBusy verifies the mid-run mode flip:
+// instead of refusing while the agent works, Shift+Tab cancels the running
+// turn and switches mode immediately.
+func TestToggleInputMode_InterruptsRunWhenBusy(t *testing.T) {
 	t.Parallel()
 	u, ws := newPlanUI(t, "sess-1")
+	u.mode = uiInputModeCode
 	ws.agentReady = true
 	ws.agentBusy = true
 	// isAgentBusy reads the memoized cache, so seed it with the same value
 	// the workspace stub reports.
 	u.agentBusyCache.set(true)
 
+	cmd := u.toggleInputMode()
+	// The in-flight run was cancelled so the switch can apply now.
+	require.Equal(t, []string{"sess-1"}, ws.cancelCalls)
+	require.NotNil(t, cmd)
+
+	applyModeSwitchMsg(u, cmd)
+	require.Equal(t, uiInputModePlan, u.mode)
+	require.Equal(t, config.AgentPlan, ws.setMainCalledWith)
+}
+
+// TestSwitchPlanToYolo_InterruptsRunWhenBusy covers activating YOLO from plan
+// mode while a run is in flight: cancel the run, then land in YOLO coding.
+func TestSwitchPlanToYolo_InterruptsRunWhenBusy(t *testing.T) {
+	t.Parallel()
+	u, ws := newPlanUI(t, "sess-1")
+	// newPlanUI starts in plan mode.
+	ws.agentReady = true
+	ws.agentBusy = true
+	u.agentBusyCache.set(true)
+
+	cmd := u.switchPlanToYolo()
+	require.Equal(t, []string{"sess-1"}, ws.cancelCalls)
+	require.NotNil(t, cmd)
+
+	applyModeSwitchMsg(u, cmd)
+	require.Equal(t, uiInputModeCode, u.mode, "activating YOLO leaves plan mode")
+	require.True(t, ws.yolo, "YOLO ends up enabled")
+	require.Equal(t, config.AgentCoder, ws.setMainCalledWith)
+}
+
+// TestToggleInputMode_ModeSwitchingGuard keeps the re-entrancy guard: a second
+// flip while one switch is still settling warns and does nothing.
+func TestToggleInputMode_ModeSwitchingGuard(t *testing.T) {
+	t.Parallel()
+	u, ws := newPlanUI(t, "sess-1")
+	u.modeSwitching = true
+
 	msg := u.toggleInputMode()()
-	require.Equal(t, uiInputModePlan, u.mode, "mode must not change while the agent is busy")
+	require.Empty(t, ws.cancelCalls, "no cancel while a switch is already in progress")
 	require.Empty(t, ws.setMainCalledWith)
 	info, ok := msg.(util.InfoMsg)
 	require.True(t, ok)

@@ -4614,9 +4614,31 @@ func (m *UI) bangPromptFunc(info textarea.PromptInfo) string {
 	return t.Editor.PromptBangDotsBlurred.Render()
 }
 
+// interruptRunForModeSwitch stops an in-flight run so an input-mode change
+// applies immediately. Unlike cancelAgent it skips the two-press escape
+// confirmation: pressing a mode key is itself a deliberate act, so the
+// running turn is cancelled at once. Safe to call when nothing is running.
+func (m *UI) interruptRunForModeSwitch() {
+	m.isCanceling = false
+	if m.bangCancel != nil {
+		m.bangCancel()
+		m.bangCancel = nil
+	}
+	if m.hasSession() {
+		m.com.Workspace.AgentCancel(m.session.ID)
+	}
+	m.todoIsSpinning = false
+	m.invalidateBusyCaches()
+}
+
 func (m *UI) toggleInputMode() tea.Cmd {
-	if m.isAgentBusy() || m.modeSwitching {
-		return util.ReportWarn("Agent is busy, please wait before switching input mode...")
+	if m.modeSwitching {
+		return util.ReportWarn("Input mode switch in progress, please wait...")
+	}
+	// Flipping modes mid-run interrupts the running turn so the new mode
+	// takes effect right away instead of waiting for it to finish.
+	if m.isAgentBusy() {
+		m.interruptRunForModeSwitch()
 	}
 	if m.mode == uiInputModePlan {
 		// Second step of the Shift+Tab cycle: plan -> YOLO. Enabling YOLO
@@ -4642,8 +4664,13 @@ func (m *UI) toggleInputMode() tea.Cmd {
 // carried into plan mode stays on, and the user ends up in full YOLO mode
 // either way.
 func (m *UI) switchPlanToYolo() tea.Cmd {
-	if m.isAgentBusy() || m.modeSwitching {
-		return util.ReportWarn("Agent is busy, please wait before switching input mode...")
+	if m.modeSwitching {
+		return util.ReportWarn("Input mode switch in progress, please wait...")
+	}
+	// Same as toggleInputMode: activating YOLO mid-run cancels the running
+	// turn so YOLO coding starts immediately.
+	if m.isAgentBusy() {
+		m.interruptRunForModeSwitch()
 	}
 	if !m.com.Workspace.PermissionSkipRequests() {
 		m.toggleYoloMode()

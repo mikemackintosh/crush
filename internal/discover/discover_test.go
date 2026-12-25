@@ -255,3 +255,37 @@ func TestDiscoverModels_GatewayMetadata(t *testing.T) {
 	require.Equal(t, int64(32000), models[1].ContextWindow)
 	require.Equal(t, int64(4000), models[1].DefaultMaxTokens, "published output ceiling wins over the heuristic")
 }
+
+// Without this a model that reads images refuses attachments in the UI until
+// someone sets supports_attachments by hand.
+func TestDiscoverModels_ImageSupport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"listed","architecture":{"input_modalities":["text","image"]}},
+			{"id":"by-hand"},
+			{"id":"sees","architecture":{"input_modalities":["text","image"]}},
+			{"id":"text","architecture":{"input_modalities":["text"]}},
+			{"id":"silent"}
+		]}`))
+	}))
+	defer server.Close()
+
+	models, err := DiscoverModels(t.Context(), Config{
+		ID:      "llmgw",
+		BaseURL: server.URL,
+		ExistingModels: []catwalk.Model{
+			{ID: "listed"},
+			{ID: "by-hand", SupportsImages: true},
+		},
+	}, &mockResolver{})
+	require.NoError(t, err)
+
+	got := map[string]bool{}
+	for _, m := range models {
+		got[m.ID] = m.SupportsImages
+	}
+	require.Equal(t, map[string]bool{
+		"listed": true, "by-hand": true, "sees": true, "text": false, "silent": false,
+	}, got)
+}

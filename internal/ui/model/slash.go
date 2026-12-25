@@ -66,8 +66,32 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.reauthenticateCurrent(arg), true
 	case "rewind", "undo":
 		return m.rewindLastCheckpoint(), true
+	case "skill":
+		return m.openSkillPicker(arg), true
 	}
 	return nil, false
+}
+
+// openSkillPicker opens the skill attachment dialog, optionally pre-filtered
+// by name. If arg matches a skill name exactly, invokes it directly.
+func (m *UI) openSkillPicker(arg string) tea.Cmd {
+	if arg != "" {
+		// Try direct invocation by name from builtin skills.
+		for _, s := range cachedBuiltinSkills() {
+			if strings.EqualFold(s.Name, arg) {
+				return m.attachSkill(s.SkillFilePath, s.Name)
+			}
+		}
+		// Try matching against discovered skill states by path.
+		for _, state := range m.skillStates {
+			if strings.EqualFold(state.Name, arg) && state.Path != "" {
+				return m.attachSkill(state.Path, state.Name)
+			}
+		}
+		return util.ReportError(fmt.Errorf("skill %q not found", arg))
+	}
+	// No argument: send a message asking the model to list available skills.
+	return m.sendMessage("List all available skills with their names and descriptions.")
 }
 
 // rewindLastCheckpoint restores all files to their state at the most recent

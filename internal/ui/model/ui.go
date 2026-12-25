@@ -438,7 +438,7 @@ type UI struct {
 	hoverY        int
 
 	// lastEscapeTime tracks the most recent Escape key press for
-	// double-escape (Esc×Esc) rewind detection.
+	// detecting a double escape, which points at /rewind.
 	lastEscapeTime time.Time
 
 	// hyperCredits is the remaining Hyper credits as last fetched from
@@ -3177,11 +3177,13 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			return tea.Batch(cmds...)
 		}
-		// Double-escape (Esc×Esc) rewinds to last checkpoint when idle.
+		// Double-escape points at /rewind when idle. It does not run it:
+		// rewinding overwrites files, and the presses that cancel a run
+		// easily spill over into this.
 		now := time.Now()
 		if !m.lastEscapeTime.IsZero() && now.Sub(m.lastEscapeTime) < 400*time.Millisecond {
 			m.lastEscapeTime = time.Time{} // Reset after triggering
-			cmds = append(cmds, m.rewindLastCheckpoint())
+			cmds = append(cmds, util.ReportInfo("Type /rewind to undo the last turn's file changes"))
 			return tea.Batch(cmds...)
 		}
 		m.lastEscapeTime = now

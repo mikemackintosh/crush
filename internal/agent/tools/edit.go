@@ -241,9 +241,13 @@ func notFoundError(content, old string) error {
 }
 
 // commitFileChange writes newContent to filePath, updates the file history,
-// and records the read in the file tracker. Callers must convert line endings
-// before calling this function.
-func commitFileChange(edit editContext, sessionID, filePath, oldContent, newContent string) error {
+// and records the read in the file tracker. Callers must convert the line
+// endings of newContent before calling this function. oldContent has Unix ones,
+// and isCrlf says the file did not, so that history holds what was on disk.
+func commitFileChange(edit editContext, sessionID, filePath, oldContent, newContent string, isCrlf bool) error {
+	if isCrlf {
+		oldContent, _ = fsext.ToWindowsLineEndings(oldContent)
+	}
 	if err := os.WriteFile(filePath, []byte(newContent), 0o644); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
@@ -366,7 +370,7 @@ func deleteContent(edit editContext, filePath, oldString string, replaceAll bool
 		writeContent, _ = fsext.ToWindowsLineEndings(writeContent)
 	}
 
-	if err := commitFileChange(edit, sessionID, filePath, oldContent, writeContent); err != nil {
+	if err := commitFileChange(edit, sessionID, filePath, oldContent, writeContent, isCrlf); err != nil {
 		return fantasy.ToolResponse{}, err
 	}
 
@@ -439,7 +443,7 @@ func replaceContent(edit editContext, filePath, oldString, newString string, rep
 		writeContent, _ = fsext.ToWindowsLineEndings(writeContent)
 	}
 
-	if err := commitFileChange(edit, sessionID, filePath, oldContent, writeContent); err != nil {
+	if err := commitFileChange(edit, sessionID, filePath, oldContent, writeContent, isCrlf); err != nil {
 		return fantasy.ToolResponse{}, err
 	}
 

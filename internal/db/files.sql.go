@@ -198,6 +198,46 @@ func (q *Queries) ListFilesBySession(ctx context.Context, sessionID string) ([]F
 	return items, nil
 }
 
+const listFilesBySessionTree = `-- name: ListFilesBySessionTree :many
+SELECT f.id, f.session_id, f.path, f.content, f.version, f.created_at, f.updated_at
+FROM files f
+INNER JOIN sessions s ON s.id = f.session_id
+WHERE s.id = ?1 OR s.parent_session_id = ?1
+ORDER BY f.created_at ASC, f.rowid ASC
+`
+
+// Files of a session and the sub-agent sessions under it, oldest first.
+func (q *Queries) ListFilesBySessionTree(ctx context.Context, sessionID string) ([]File, error) {
+	rows, err := q.query(ctx, q.listFilesBySessionTreeStmt, listFilesBySessionTree, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []File{}
+	for rows.Next() {
+		var i File
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Path,
+			&i.Content,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLatestSessionFiles = `-- name: ListLatestSessionFiles :many
 SELECT f.id, f.session_id, f.path, f.content, f.version, f.created_at, f.updated_at
 FROM files f

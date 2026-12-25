@@ -93,6 +93,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getLatestCheckpointStmt, err = db.PrepareContext(ctx, getLatestCheckpoint); err != nil {
 		return nil, fmt.Errorf("error preparing query GetLatestCheckpoint: %w", err)
 	}
+	if q.getLatestFileVersionStmt, err = db.PrepareContext(ctx, getLatestFileVersion); err != nil {
+		return nil, fmt.Errorf("error preparing query GetLatestFileVersion: %w", err)
+	}
 	if q.getMessageStmt, err = db.PrepareContext(ctx, getMessage); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMessage: %w", err)
 	}
@@ -137,6 +140,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listFilesBySessionTreeStmt, err = db.PrepareContext(ctx, listFilesBySessionTree); err != nil {
 		return nil, fmt.Errorf("error preparing query ListFilesBySessionTree: %w", err)
+	}
+	if q.listLatestFilesBySessionTreeStmt, err = db.PrepareContext(ctx, listLatestFilesBySessionTree); err != nil {
+		return nil, fmt.Errorf("error preparing query ListLatestFilesBySessionTree: %w", err)
 	}
 	if q.listLatestSessionFilesStmt, err = db.PrepareContext(ctx, listLatestSessionFiles); err != nil {
 		return nil, fmt.Errorf("error preparing query ListLatestSessionFiles: %w", err)
@@ -297,6 +303,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getLatestCheckpointStmt: %w", cerr)
 		}
 	}
+	if q.getLatestFileVersionStmt != nil {
+		if cerr := q.getLatestFileVersionStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getLatestFileVersionStmt: %w", cerr)
+		}
+	}
 	if q.getMessageStmt != nil {
 		if cerr := q.getMessageStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMessageStmt: %w", cerr)
@@ -370,6 +381,11 @@ func (q *Queries) Close() error {
 	if q.listFilesBySessionTreeStmt != nil {
 		if cerr := q.listFilesBySessionTreeStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listFilesBySessionTreeStmt: %w", cerr)
+		}
+	}
+	if q.listLatestFilesBySessionTreeStmt != nil {
+		if cerr := q.listLatestFilesBySessionTreeStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listLatestFilesBySessionTreeStmt: %w", cerr)
 		}
 	}
 	if q.listLatestSessionFilesStmt != nil {
@@ -499,6 +515,7 @@ type Queries struct {
 	getLastAssistantMessageBySessionStmt *sql.Stmt
 	getLastSessionStmt                   *sql.Stmt
 	getLatestCheckpointStmt              *sql.Stmt
+	getLatestFileVersionStmt             *sql.Stmt
 	getMessageStmt                       *sql.Stmt
 	getRecentActivityStmt                *sql.Stmt
 	getSessionByIDStmt                   *sql.Stmt
@@ -514,6 +531,7 @@ type Queries struct {
 	listFilesByPathStmt                  *sql.Stmt
 	listFilesBySessionStmt               *sql.Stmt
 	listFilesBySessionTreeStmt           *sql.Stmt
+	listLatestFilesBySessionTreeStmt     *sql.Stmt
 	listLatestSessionFilesStmt           *sql.Stmt
 	listMessagesBySessionStmt            *sql.Stmt
 	listMessagesBySessionFromSummaryStmt *sql.Stmt
@@ -556,6 +574,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getLastAssistantMessageBySessionStmt: q.getLastAssistantMessageBySessionStmt,
 		getLastSessionStmt:                   q.getLastSessionStmt,
 		getLatestCheckpointStmt:              q.getLatestCheckpointStmt,
+		getLatestFileVersionStmt:             q.getLatestFileVersionStmt,
 		getMessageStmt:                       q.getMessageStmt,
 		getRecentActivityStmt:                q.getRecentActivityStmt,
 		getSessionByIDStmt:                   q.getSessionByIDStmt,
@@ -571,6 +590,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listFilesByPathStmt:                  q.listFilesByPathStmt,
 		listFilesBySessionStmt:               q.listFilesBySessionStmt,
 		listFilesBySessionTreeStmt:           q.listFilesBySessionTreeStmt,
+		listLatestFilesBySessionTreeStmt:     q.listLatestFilesBySessionTreeStmt,
 		listLatestSessionFilesStmt:           q.listLatestSessionFilesStmt,
 		listMessagesBySessionStmt:            q.listMessagesBySessionStmt,
 		listMessagesBySessionFromSummaryStmt: q.listMessagesBySessionFromSummaryStmt,

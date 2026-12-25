@@ -77,6 +77,10 @@ func (m *mockHistoryService) ListBySessionTree(ctx context.Context, sessionID st
 	return nil, nil
 }
 
+func (m *mockHistoryService) ListLatestBySessionTree(ctx context.Context, sessionID string) ([]history.File, error) {
+	return nil, nil
+}
+
 func (m *mockHistoryService) ListLatestSessionFiles(ctx context.Context, sessionID string) ([]history.File, error) {
 	return nil, nil
 }

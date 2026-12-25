@@ -24,6 +24,26 @@ INNER JOIN sessions s ON s.id = f.session_id
 WHERE s.id = ?1 OR s.parent_session_id = ?1
 ORDER BY f.created_at ASC, f.rowid ASC;
 
+-- name: ListLatestFilesBySessionTree :many
+-- Newest version of each file of a session and the sub-agent sessions under
+-- it. Going by rowid finds them without reading the content of the others.
+SELECT f.*
+FROM files f
+WHERE f.rowid IN (
+    SELECT MAX(v.rowid)
+    FROM files v
+    INNER JOIN sessions s ON s.id = v.session_id
+    WHERE s.id = ?1 OR s.parent_session_id = ?1
+    GROUP BY v.path
+)
+ORDER BY f.path;
+
+-- name: GetLatestFileVersion :one
+-- Highest version of a path in any session, or -1 if there is none.
+SELECT CAST(COALESCE(MAX(version), -1) AS INTEGER) AS version
+FROM files
+WHERE path = ?;
+
 -- name: ListFilesByPath :many
 SELECT *
 FROM files

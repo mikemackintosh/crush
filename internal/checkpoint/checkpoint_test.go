@@ -188,3 +188,44 @@ func TestRewind_ReportsFailures(t *testing.T) {
 	require.Equal(t, 1, n)
 	f.requireContent("b.txt", "before")
 }
+
+// A checkpoint needs the newest version of each file, whichever session of
+// the tree wrote it, and nothing of other sessions.
+func TestLatestVersionsOfSessionTree(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	child, err := f.sessions.CreateTaskSession(ctx, "call", f.session, "child")
+	require.NoError(t, err)
+	other, err := f.sessions.Create(ctx, "other")
+	require.NoError(t, err)
+
+	f.edit(f.session, "a", "a1")
+	f.edit(f.session, "a", "a2")
+	f.edit(f.session, "b", "b1")
+	f.edit(child.ID, "b", "b2 by child")
+	f.edit(child.ID, "c", "c1 by child")
+	f.edit(other.ID, "a", "a3 elsewhere")
+	f.edit(other.ID, "d", "d1 elsewhere")
+
+	files, err := f.history.ListLatestBySessionTree(ctx, f.session)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, file := range files {
+		got[filepath.Base(file.Path)] = file.Content
+	}
+	require.Equal(t, map[string]string{"a": "a2", "b": "b2 by child", "c": "c1 by child"}, got)
+	require.Len(t, files, 3)
+}
+
+func TestVersionNumbersCountUpAcrossSessions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	other, err := f.sessions.Create(t.Context(), "other")
+	require.NoError(t, err)
+	for want, sessionID := range []string{f.session, f.session, other.ID, f.session} {
+		file, err := f.history.CreateVersion(t.Context(), sessionID, "/p", "x")
+		require.NoError(t, err)
+		require.EqualValues(t, want, file.Version)
+	}
+}

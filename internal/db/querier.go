@@ -32,6 +32,8 @@ type Querier interface {
 	GetLastAssistantMessageBySession(ctx context.Context, sessionID string) (Message, error)
 	GetLastSession(ctx context.Context) (Session, error)
 	GetLatestCheckpoint(ctx context.Context, sessionID string) (Checkpoint, error)
+	// Highest version of a path in any session, or -1 if there is none.
+	GetLatestFileVersion(ctx context.Context, path string) (int64, error)
 	GetMessage(ctx context.Context, id string) (Message, error)
 	GetRecentActivity(ctx context.Context) ([]GetRecentActivityRow, error)
 	GetSessionByID(ctx context.Context, id string) (Session, error)
@@ -49,7 +51,10 @@ type Querier interface {
 	ListFilesByPath(ctx context.Context, path string) ([]File, error)
 	ListFilesBySession(ctx context.Context, sessionID string) ([]File, error)
 	// Files of a session and the sub-agent sessions under it, oldest first.
-	ListFilesBySessionTree(ctx context.Context, sessionID string) ([]File, error)
+	ListFilesBySessionTree(ctx context.Context, id string) ([]File, error)
+	// Newest version of each file of a session and the sub-agent sessions under
+	// it. Going by rowid finds them without reading the content of the others.
+	ListLatestFilesBySessionTree(ctx context.Context, id string) ([]File, error)
 	ListLatestSessionFiles(ctx context.Context, sessionID string) ([]File, error)
 	ListMessagesBySession(ctx context.Context, sessionID string) ([]Message, error)
 	// Messages from the summary onward, which is all a compacted session sends.

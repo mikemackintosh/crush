@@ -39,6 +39,9 @@ type Service interface {
 	// ListBySessionTree returns every version recorded by the session and
 	// the sub-agent sessions under it, oldest first.
 	ListBySessionTree(ctx context.Context, sessionID string) ([]File, error)
+	// ListLatestBySessionTree is like ListBySessionTree, but returns only the
+	// newest version of each file.
+	ListLatestBySessionTree(ctx context.Context, sessionID string) ([]File, error)
 	ListLatestSessionFiles(ctx context.Context, sessionID string) ([]File, error)
 	Delete(ctx context.Context, id string) error
 	DeleteSessionFiles(ctx context.Context, sessionID string) error
@@ -66,22 +69,12 @@ func (s *service) Create(ctx context.Context, sessionID, path, content string) (
 // number. If no previous versions exist for the path, it creates the initial
 // version. The provided content is stored as the new version.
 func (s *service) CreateVersion(ctx context.Context, sessionID, path, content string) (File, error) {
-	// Get the latest version for this path
-	files, err := s.q.ListFilesByPath(ctx, path)
+	latest, err := s.q.GetLatestFileVersion(ctx, path)
 	if err != nil {
 		return File{}, err
 	}
-
-	if len(files) == 0 {
-		// No previous versions, create initial
-		return s.Create(ctx, sessionID, path, content)
-	}
-
-	// Get the latest version
-	latestFile := files[0] // Files are ordered by version DESC, created_at DESC
-	nextVersion := latestFile.Version + 1
-
-	return s.createWithVersion(ctx, sessionID, path, content, nextVersion)
+	// Without a previous version latest is -1, and this the initial version.
+	return s.createWithVersion(ctx, sessionID, path, content, latest+1)
 }
 
 func (s *service) createWithVersion(ctx context.Context, sessionID, path, content string, version int64) (File, error) {
@@ -170,6 +163,18 @@ func (s *service) ListBySession(ctx context.Context, sessionID string) ([]File, 
 
 func (s *service) ListBySessionTree(ctx context.Context, sessionID string) ([]File, error) {
 	dbFiles, err := s.q.ListFilesBySessionTree(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]File, len(dbFiles))
+	for i, dbFile := range dbFiles {
+		files[i] = s.fromDBItem(dbFile)
+	}
+	return files, nil
+}
+
+func (s *service) ListLatestBySessionTree(ctx context.Context, sessionID string) ([]File, error) {
+	dbFiles, err := s.q.ListLatestFilesBySessionTree(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}

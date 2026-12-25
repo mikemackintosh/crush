@@ -122,6 +122,20 @@ func (q *Queries) GetFileByPathAndSession(ctx context.Context, arg GetFileByPath
 	return i, err
 }
 
+const getLatestFileVersion = `-- name: GetLatestFileVersion :one
+SELECT CAST(COALESCE(MAX(version), -1) AS INTEGER) AS version
+FROM files
+WHERE path = ?
+`
+
+// Highest version of a path in any session, or -1 if there is none.
+func (q *Queries) GetLatestFileVersion(ctx context.Context, path string) (int64, error) {
+	row := q.queryRow(ctx, q.getLatestFileVersionStmt, getLatestFileVersion, path)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
 const listFilesByPath = `-- name: ListFilesByPath :many
 SELECT id, session_id, path, content, version, created_at, updated_at
 FROM files
@@ -207,8 +221,54 @@ ORDER BY f.created_at ASC, f.rowid ASC
 `
 
 // Files of a session and the sub-agent sessions under it, oldest first.
-func (q *Queries) ListFilesBySessionTree(ctx context.Context, sessionID string) ([]File, error) {
-	rows, err := q.query(ctx, q.listFilesBySessionTreeStmt, listFilesBySessionTree, sessionID)
+func (q *Queries) ListFilesBySessionTree(ctx context.Context, id string) ([]File, error) {
+	rows, err := q.query(ctx, q.listFilesBySessionTreeStmt, listFilesBySessionTree, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []File{}
+	for rows.Next() {
+		var i File
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Path,
+			&i.Content,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestFilesBySessionTree = `-- name: ListLatestFilesBySessionTree :many
+SELECT f.id, f.session_id, f.path, f.content, f.version, f.created_at, f.updated_at
+FROM files f
+WHERE f.rowid IN (
+    SELECT MAX(v.rowid)
+    FROM files v
+    INNER JOIN sessions s ON s.id = v.session_id
+    WHERE s.id = ?1 OR s.parent_session_id = ?1
+    GROUP BY v.path
+)
+ORDER BY f.path
+`
+
+// Newest version of each file of a session and the sub-agent sessions under
+// it. Going by rowid finds them without reading the content of the others.
+func (q *Queries) ListLatestFilesBySessionTree(ctx context.Context, id string) ([]File, error) {
+	rows, err := q.query(ctx, q.listLatestFilesBySessionTreeStmt, listLatestFilesBySessionTree, id)
 	if err != nil {
 		return nil, err
 	}

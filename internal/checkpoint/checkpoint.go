@@ -198,12 +198,13 @@ func (s *service) trackedFiles(ctx context.Context, sessionID string) (map[strin
 // on disk now, recording one where history is behind. It falls behind when a
 // file is changed by the user, a shell command or a language server.
 func (s *service) currentFiles(ctx context.Context, sessionID string) ([]history.File, error) {
-	tracked, err := s.trackedFiles(ctx, sessionID)
+	tracked, err := s.history.ListLatestBySessionTree(ctx, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("listing session files: %w", err)
 	}
 	files := make([]history.File, 0, len(tracked))
-	for path, f := range tracked {
+	for _, latest := range tracked {
+		path := latest.Path
 		content, exists, err := readFile(path)
 		switch {
 		case err != nil:
@@ -211,14 +212,14 @@ func (s *service) currentFiles(ctx context.Context, sessionID string) ([]history
 			// back a turn too far. The last known version is the better guess.
 			slog.Warn("Failed to read file for checkpoint", "path", path, "error", err)
 		case !exists:
-			f.latest = history.File{ID: absent, Path: path}
-		case content != f.latest.Content:
-			f.latest, err = s.history.CreateVersion(ctx, sessionID, path, content)
+			latest = history.File{ID: absent, Path: path}
+		case content != latest.Content:
+			latest, err = s.history.CreateVersion(ctx, sessionID, path, content)
 			if err != nil {
 				return nil, fmt.Errorf("recording %s: %w", path, err)
 			}
 		}
-		files = append(files, f.latest)
+		files = append(files, latest)
 	}
 	return files, nil
 }

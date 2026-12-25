@@ -268,6 +268,9 @@ type UI struct {
 	// isCanceling tracks whether the user has pressed escape once to cancel.
 	isCanceling bool
 
+	// stoppedAt is when the user last stopped a run. See stopGrace.
+	stoppedAt time.Time
+
 	// bangMode tracks whether the editor is in bang (!) shell mode.
 	bangMode     bool
 	bangWasEmpty bool // true when bang prompt became empty on last keystroke
@@ -3091,8 +3094,8 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	if key.Matches(msg, m.keyMap.Quit) && !m.dialog.ContainsDialog(dialog.QuitID) {
-		// Always handle quit keys first
-		if cmd := m.openQuitDialog(); cmd != nil {
+		// Always handle ctrl+c first, whatever has focus.
+		if cmd := m.interrupt(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 
@@ -3883,7 +3886,7 @@ func (m *UI) ShortHelp() []key.Binding {
 
 	binds = append(
 		binds,
-		k.Quit,
+		m.quitBinding(),
 		k.Help,
 	)
 
@@ -3929,7 +3932,7 @@ func (m *UI) FullHelp() [][]key.Binding {
 	case uiInitialize:
 		binds = append(binds,
 			[]key.Binding{
-				k.Quit,
+				m.quitBinding(),
 			})
 	case uiChat:
 		// Show cancel binding if agent is busy.
@@ -4075,7 +4078,7 @@ func (m *UI) FullHelp() [][]key.Binding {
 		binds,
 		[]key.Binding{
 			help,
-			k.Quit,
+			m.quitBinding(),
 		},
 	)
 
@@ -5167,6 +5170,9 @@ func (m *UI) sendMessageInternal(content string, hidden bool, attachments ...mes
 	// Start the turn timer.
 	common.StartTurn()
 
+	// Ctrl+c stops this run, however recently it stopped the last one.
+	m.stoppedAt = time.Time{}
+
 	// Any new prompt supersedes a pending, unconfirmed plan.
 	m.setPlanReadyPending("")
 
@@ -5257,6 +5263,9 @@ func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cm
 		return tea.Batch(cmds...)
 	}
 
+	// As in sendMessageInternal: this is a new thing to stop.
+	m.stoppedAt = time.Time{}
+
 	sessionID := m.session.ID
 	contentWidth := min(m.layout.main.Dx()-2, 120)
 
@@ -5341,36 +5350,13 @@ func (m *UI) cancelAgent() tea.Cmd {
 
 	if m.isCanceling {
 		// Second escape press — actually cancel.
-		m.isCanceling = false
-
-		// Cancel a running bang command if one is in progress.
-		if m.bangCancel != nil {
-			m.bangCancel()
-			m.bangCancel = nil
-		}
-
-		m.com.Workspace.AgentCancel(m.session.ID)
-		// Stop the spinning todo indicator and drop the memoized busy
-		// state the cancel just changed; the pill re-renders now from
-		// last-known state and again when the off-thread refresh (and
-		// the agent's own events) land.
-		m.todoIsSpinning = false
-		m.invalidateBusyCaches()
-		m.renderPills()
-		return m.dispatchBusyRefresh()
+		return m.stopRun()
 	}
 
 	// Queued prompts pending: esc clears the queue. Decide from the cached
 	// count (event-driven) instead of a synchronous workspace probe.
 	if m.promptQueue > 0 {
-		m.com.Workspace.AgentClearQueue(m.session.ID)
-		m.promptQueue = 0
-		m.promptQueueItems = nil
-		m.promptQueueCheckedAt = time.Now()
-		// Bump the queue generation so a fetch started before this clear
-		// cannot land and repopulate the pill we just emptied.
-		m.invalidatePromptQueue()
-		m.updateLayoutAndSize()
+		m.clearPromptQueue()
 		return nil
 	}
 

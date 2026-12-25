@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/crush/internal/config"
@@ -70,8 +74,43 @@ func (m *UI) runSlashCommand(name, arg string) (cmd tea.Cmd, handled bool) {
 		return m.openSkillPicker(arg), true
 	case "agents":
 		return m.openAgentsView(), true
+	case "worktree":
+		return m.createWorktree(arg), true
 	}
 	return nil, false
+}
+
+// createWorktree creates a new git worktree for isolated parallel work.
+// Usage: /worktree <branch-name> or /worktree (auto-generates branch name).
+func (m *UI) createWorktree(branchName string) tea.Cmd {
+	if !m.hasSession() {
+		return util.ReportError(errors.New("no active session; send a message first"))
+	}
+	if branchName == "" {
+		branchName = fmt.Sprintf("crush/session-%d", time.Now().UnixNano()%100000)
+	}
+
+	wDir := m.com.Workspace.WorkingDir()
+	worktreePath := filepath.Join(filepath.Dir(wDir), ".worktrees", branchName)
+
+	return func() tea.Msg {
+		ctx := context.Background()
+
+		// Create the worktree directory parent.
+		if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
+			return util.ReportError(fmt.Errorf("create worktree dir: %w", err))()
+		}
+
+		// Run git worktree add.
+		cmd := exec.CommandContext(ctx, "git", "worktree", "add", "-b", branchName, worktreePath)
+		cmd.Dir = wDir
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return util.ReportError(fmt.Errorf("git worktree add failed: %s: %w", strings.TrimSpace(string(output)), err))()
+		}
+
+		return util.NewInfoMsg(fmt.Sprintf("Created worktree at %s (branch: %s)\nUse 'cd %s' or open a new terminal there to work in isolation.", worktreePath, branchName, worktreePath))
+	}
 }
 
 // openAgentsView shows child/sub-agent sessions for the current session.

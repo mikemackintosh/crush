@@ -15,8 +15,9 @@ var protectedDirs = []string{
 }
 
 // protectedFiles configure Crush. The crushrc forms are run as Bash, and the
-// JSON forms can define hooks and MCP servers, which are commands too.
-var protectedFiles = []string{"crushrc", ".crushrc", "crush.json", ".crush.json"}
+// JSON forms can define hooks and MCP servers, which are commands too. The
+// command rules say which ssh and sudo commands run without asking.
+var protectedFiles = []string{"crushrc", ".crushrc", "crush.json", ".crush.json", "command_rules.json"}
 
 // IsProtected reports whether path, or where it leads through symbolic
 // links, is something that runs or steers later sessions. Names are compared

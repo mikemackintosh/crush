@@ -2,6 +2,8 @@ package proto
 
 import (
 	"encoding/json"
+
+	"github.com/charmbracelet/crush/internal/commandrules"
 )
 
 // CreatePermissionRequest represents a request to create a permission.
@@ -32,6 +34,9 @@ type PermissionRequest struct {
 	Action      string `json:"action"`
 	Params      any    `json:"params"`
 	Path        string `json:"path"`
+
+	Confirm bool                `json:"confirm,omitempty"`
+	Rules   []commandrules.Rule `json:"rules,omitempty"`
 }
 
 // UnmarshalJSON implements the json.Unmarshaler interface. This is needed

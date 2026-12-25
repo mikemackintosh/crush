@@ -40,10 +40,19 @@ var launchers = map[string]launcher{
 
 var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
 
+// commandName returns the plain name of a command that may be given as a path.
+func commandName(arg string) string {
+	name := filepath.Base(arg)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		// Their file systems find rm under RM as well.
+		name = strings.TrimSuffix(strings.ToLower(name), ".exe")
+	}
+	return name
+}
+
 // commandsIn returns the commands that running args would run, as far as can
-// be told from the arguments: args itself, by its plain name too when it is
-// given as a path, and whatever a launcher, a `sh -c` script or find would
-// start.
+// be told from the arguments: args itself, and whatever a launcher, a `sh -c`
+// script or find would start.
 //
 // This catches the ordinary ways around a block list. It cannot catch all of
 // them: any program able to delete a file or open a connection will do.
@@ -56,14 +65,7 @@ func appendCommands(found [][]string, args []string, depth int) [][]string {
 		return found
 	}
 	found = append(found, args)
-	name := filepath.Base(args[0])
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		// Their file systems find rm under RM as well.
-		name = strings.TrimSuffix(strings.ToLower(name), ".exe")
-	}
-	if name != args[0] {
-		found = append(found, append([]string{name}, args[1:]...))
-	}
+	name := commandName(args[0])
 
 	switch {
 	case slices.Contains(shells, name):

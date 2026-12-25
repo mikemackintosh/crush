@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"charm.land/fantasy"
+	"github.com/charmbracelet/crush/internal/commandrules"
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/filepathext"
 	"github.com/charmbracelet/crush/internal/fsext"
@@ -91,7 +92,6 @@ var bannedCommands = []string{
 	"nc",
 	"safari",
 	"scp",
-	"ssh",
 	"telnet",
 	"w3m",
 	"wget",
@@ -100,7 +100,6 @@ var bannedCommands = []string{
 	// System administration
 	"doas",
 	"su",
-	"sudo",
 
 	// Package managers
 	"apk",
@@ -171,6 +170,25 @@ func bashDescription(attribution *config.Attribution, modelID string) string {
 	return out.String()
 }
 
+// privilegedBlocker lets ssh and sudo run only as approved: the calls the user
+// saw in the command, and those the project has rules for. The latter covers
+// scripts, whose calls are not known before they run.
+func privilegedBlocker(project string, approved commandrules.Inspection) shell.BlockFunc {
+	return func(args []string) bool {
+		if !commandrules.Gated(args) {
+			return false
+		}
+		if commandrules.Forbidden(args) {
+			return true
+		}
+		if approved.Dynamic || approved.Has(args) {
+			return false
+		}
+		rules, ok := commandrules.RulesFor(args)
+		return !ok || !commandrules.Allowed(project, rules)
+	}
+}
+
 func blockFuncs(sandbox *config.ToolSandbox) []shell.BlockFunc {
 	blocks := []shell.BlockFunc{
 		shell.CommandsBlocker(bannedCommands),
@@ -223,7 +241,7 @@ func sandboxContext(ctx context.Context, sandbox *config.ToolSandbox, workingDir
 	return shell.WithSandbox(ctx, shell.Sandbox{WritePaths: paths, StripEnv: sandbox.StripEnv})
 }
 
-func NewBashTool(permissions permission.Service, workingDir, spillDir string, attribution *config.Attribution, modelID string, sandbox *config.ToolSandbox) fantasy.AgentTool {
+func NewBashTool(permissions permission.Service, workingDir, spillDir string, attribution *config.Attribution, modelID string, sandbox *config.ToolSandbox, canAsk bool) fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		BashToolName,
 		string(bashDescription(attribution, modelID)),
@@ -253,7 +271,19 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 			if sessionID == "" {
 				return fantasy.ToolResponse{}, fmt.Errorf("session ID is required for executing shell command")
 			}
-			if !isSafeReadOnly {
+			privileged := commandrules.Inspect(params.Command)
+			for _, args := range privileged.Calls {
+				if commandrules.Forbidden(args) {
+					return fantasy.NewTextErrorResponse("sudo rm and sudo rmdir are not allowed"), nil
+				}
+			}
+			if privileged.Gated() && !canAsk && !commandrules.Allowed(workingDir, privileged.Rules) {
+				// Waiting for an answer here would wait forever.
+				return fantasy.NewTextErrorResponse("this ssh or sudo command needs the user's approval, and nobody can give it in a non-interactive run. It has to be allowed for this project in an interactive session first"), nil
+			}
+			blocks := append(blockFuncs(sandbox), privilegedBlocker(workingDir, privileged))
+
+			if !isSafeReadOnly || privileged.Gated() {
 				p, err := permissions.Request(
 					ctx,
 					permission.CreatePermissionRequest{
@@ -264,6 +294,9 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 						Action:      "execute",
 						Description: fmt.Sprintf("Execute command: %s", params.Command),
 						Params:      BashPermissionsParams(params),
+						Confirm:     privileged.Gated(),
+						Rules:       privileged.Rules,
+						Standalone:  privileged.Standalone,
 					},
 				)
 				if err != nil {
@@ -280,7 +313,7 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 				bgManager := shell.GetBackgroundShellManager()
 				bgManager.Cleanup()
 				// Use background context so it continues after tool returns
-				bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
+				bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blocks, params.Command, params.Description)
 				if err != nil {
 					return fantasy.ToolResponse{}, fmt.Errorf("error starting background shell: %w", err)
 				}
@@ -335,7 +368,7 @@ func NewBashTool(permissions permission.Service, workingDir, spillDir string, at
 			// Start with detached context so it can survive if moved to background
 			bgManager := shell.GetBackgroundShellManager()
 			bgManager.Cleanup()
-			bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blockFuncs(sandbox), params.Command, params.Description)
+			bgShell, err := bgManager.Start(sandboxContext(context.Background(), sandbox, workingDir), execWorkingDir, blocks, params.Command, params.Description)
 			if err != nil {
 				return fantasy.ToolResponse{}, fmt.Errorf("error starting shell: %w", err)
 			}

@@ -3,6 +3,7 @@ package dialog
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -61,7 +62,7 @@ type Permissions struct {
 	fullscreen   bool // true when dialog is fullscreen
 
 	permission     permission.PermissionRequest
-	selectedOption int // 0: Allow, 1: Allow for session, 2: Deny
+	selectedOption int // Index into options.
 
 	viewport      viewport.Model
 	viewportDirty bool // true when viewport content needs to be re-rendered
@@ -239,15 +240,16 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 			// Escape denies the permission request.
 			return p.respond(PermissionDeny)
 		case key.Matches(msg, p.keyMap.Right), key.Matches(msg, p.keyMap.Tab):
-			p.selectedOption = (p.selectedOption + 1) % 3
+			p.selectedOption = (p.selectedOption + 1) % len(p.options())
 		case key.Matches(msg, p.keyMap.Left):
-			// Add 2 instead of subtracting 1 to avoid negative modulo.
-			p.selectedOption = (p.selectedOption + 2) % 3
+			// Add the length to avoid negative modulo.
+			n := len(p.options())
+			p.selectedOption = (p.selectedOption + n - 1) % n
 		case key.Matches(msg, p.keyMap.Select):
 			return p.selectCurrentOption()
 		case key.Matches(msg, p.keyMap.Allow):
 			return p.respond(PermissionAllow)
-		case key.Matches(msg, p.keyMap.AllowSession):
+		case key.Matches(msg, p.keyMap.AllowSession) && slices.Contains(p.options(), PermissionAllowForSession):
 			return p.respond(PermissionAllowForSession)
 		case key.Matches(msg, p.keyMap.Deny):
 			return p.respond(PermissionDeny)
@@ -302,14 +304,16 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 }
 
 func (p *Permissions) selectCurrentOption() tea.Msg {
-	switch p.selectedOption {
-	case 0:
-		return p.respond(PermissionAllow)
-	case 1:
-		return p.respond(PermissionAllowForSession)
-	default:
-		return p.respond(PermissionDeny)
+	return p.respond(p.options()[p.selectedOption])
+}
+
+// options lists the possible answers. A command that has to be confirmed can
+// only be remembered through its rules, so without any it is asked each time.
+func (p *Permissions) options() []PermissionAction {
+	if p.permission.Confirm && len(p.permission.Rules) == 0 {
+		return []PermissionAction{PermissionAllow, PermissionDeny}
 	}
+	return []PermissionAction{PermissionAllow, PermissionAllowForSession, PermissionDeny}
 }
 
 func (p *Permissions) respond(action PermissionAction) tea.Msg {
@@ -471,6 +475,14 @@ func (p *Permissions) renderHeader(contentWidth int) string {
 	case tools.BashToolName:
 		if params, ok := p.permission.Params.(tools.BashPermissionsParams); ok {
 			lines = append(lines, p.renderKeyValue("Desc", params.Description, contentWidth))
+		}
+		// Say exactly what "similar" will mean from now on.
+		for i, rule := range p.permission.Rules {
+			label := "Similar"
+			if i > 0 {
+				label = "       "
+			}
+			lines = append(lines, p.renderKeyValue(label, rule.String(), contentWidth))
 		}
 	case tools.DownloadToolName:
 		if params, ok := p.permission.Params.(tools.DownloadPermissionsParams); ok {
@@ -761,10 +773,18 @@ func (p *Permissions) renderContentPanel(content string, width int) string {
 }
 
 func (p *Permissions) renderButtons(contentWidth int, fullscreen bool) string {
-	buttons := []common.ButtonOpts{
-		{Text: "Allow", UnderlineIndex: 0, Selected: p.selectedOption == 0},
-		{Text: "Allow for Session", UnderlineIndex: 10, Selected: p.selectedOption == 1},
-		{Text: "Deny", UnderlineIndex: 0, Selected: p.selectedOption == 2},
+	var buttons []common.ButtonOpts
+	for i, option := range p.options() {
+		button := common.ButtonOpts{Text: "Allow", Selected: p.selectedOption == i}
+		switch {
+		case option == PermissionDeny:
+			button.Text = "Deny"
+		case option == PermissionAllowForSession && p.permission.Confirm:
+			button.Text, button.UnderlineIndex = "Allow Similar in Project", 6
+		case option == PermissionAllowForSession:
+			button.Text, button.UnderlineIndex = "Allow for Session", 10
+		}
+		buttons = append(buttons, button)
 	}
 
 	content := common.ButtonGroup(p.com.Styles, buttons, "  ")

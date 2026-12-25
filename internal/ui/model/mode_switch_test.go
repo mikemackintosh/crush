@@ -5,6 +5,8 @@ import (
 
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/session"
+	"github.com/charmbracelet/crush/internal/ui/common"
+	"github.com/charmbracelet/crush/internal/ui/styles"
 	"github.com/charmbracelet/crush/internal/ui/util"
 	"github.com/stretchr/testify/require"
 )
@@ -37,8 +39,12 @@ func TestToggleInputMode_KeepsTheRunGoing(t *testing.T) {
 	require.False(t, ws.editsApproved["sess-1"])
 
 	u.toggleInputMode()
+	require.True(t, ws.yolo, "YOLO is part of the cycle")
+	require.False(t, ws.autoApproved["sess-1"])
+
+	u.toggleInputMode()
 	require.Equal(t, uiInputModeCode, u.mode)
-	require.False(t, ws.autoApproved["sess-1"], "leaving auto brings the prompts back")
+	require.False(t, ws.yolo, "leaving YOLO brings the prompts back")
 
 	require.Empty(t, ws.cancelCalls)
 	require.Empty(t, ws.setMainCalledWith, "swapping the agent would orphan the run")
@@ -87,7 +93,9 @@ func TestPendingModeCanBeTakenBack(t *testing.T) {
 	u.toggleInputMode()
 	u.toggleInputMode()
 	u.toggleInputMode()
-	require.Equal(t, uiInputModeCode, u.pendingMode.mode)
+	require.True(t, u.pendingMode.yolo)
+	u.toggleInputMode()
+	require.Equal(t, pendingMode{mode: uiInputModeCode}, *u.pendingMode)
 	u.toggleInputMode()
 	require.Nil(t, u.pendingMode)
 	require.Equal(t, uiInputModePlan, u.mode)
@@ -96,7 +104,7 @@ func TestPendingModeCanBeTakenBack(t *testing.T) {
 func TestYoloFromPlanWaitsForTheRun(t *testing.T) {
 	t.Parallel()
 	u, ws := newModeUI(t, uiInputModePlan, true)
-	u.switchPlanToYolo()
+	u.toggleYolo()
 	require.False(t, ws.yolo)
 	require.Empty(t, ws.cancelCalls)
 
@@ -133,4 +141,34 @@ func TestModeSwitchDoesNotWaitForTheModel(t *testing.T) {
 		c()
 	}
 	require.Equal(t, 1, ws.updateCalls)
+}
+
+// Ctrl+Y in edit or auto mode turned YOLO on under a badge that still named
+// the old mode, so it looked as if nothing had happened.
+func TestYoloReplacesTheOtherModes(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []uiInputMode{uiInputModeCode, uiInputModeAcceptEdits, uiInputModeAuto} {
+		u, ws := newModeUI(t, mode, true)
+		u.toggleYolo()
+		require.True(t, ws.yolo)
+		require.Equal(t, uiInputModeCode, u.mode)
+		require.Equal(t, " [yolo]", u.titleModeSuffix())
+		require.Empty(t, ws.cancelCalls)
+
+		u.toggleYolo()
+		require.False(t, ws.yolo)
+		require.Equal(t, uiInputModeCode, u.mode)
+	}
+}
+
+// YOLO can also be turned on from outside, by another client of the server.
+// The badge has to show it over a mode that approves less.
+func TestBadgeShowsYoloOverEditsAndAuto(t *testing.T) {
+	t.Parallel()
+	sty := styles.CharmtonePantera()
+	for _, mode := range []uiInputMode{uiInputModeCode, uiInputModeAcceptEdits, uiInputModeAuto} {
+		s := &Status{com: &common.Common{Styles: &sty}}
+		s.SetMode(mode, true)
+		require.Contains(t, s.modeBadge(), "YOLO")
+	}
 }

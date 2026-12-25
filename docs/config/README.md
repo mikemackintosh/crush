@@ -657,7 +657,7 @@ available in JSON for now.
 - `strip_env` goes by the look of a variable's name or value. Credentials in
   files stay readable.
 - `blocked_commands` adds to the built-in list, which covers `rm`, `curl`,
-  `sudo` and others. Commands behind `env`, `xargs`, `sh -c`, `find -exec` and
+  `wget` and others. Commands behind `env`, `xargs`, `sh -c`, `find -exec` and
   the like are found too, but a list of names stops mistakes, not a determined
   program. Use `allowed_paths` for that.
 

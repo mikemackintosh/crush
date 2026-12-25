@@ -110,9 +110,11 @@ func processFile(filePath string) *ContextFile {
 	if err != nil {
 		return nil
 	}
+	// Expand @path/to/file imports recursively (up to 4 hops).
+	expanded := ExpandImports(string(content), filePath, 0)
 	return &ContextFile{
 		Path:    filePath,
-		Content: string(content),
+		Content: expanded,
 	}
 }
 

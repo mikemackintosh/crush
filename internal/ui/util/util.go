@@ -35,6 +35,8 @@ const (
 	InfoTypeUpdate
 	InfoTypePlan
 	InfoTypeYolo
+	InfoTypeEdits
+	InfoTypeAuto
 )
 
 func NewInfoMsg(info string) InfoMsg {

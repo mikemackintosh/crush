@@ -320,14 +320,14 @@ func (s *permissionService) DisableAcceptEditSession(sessionID string) {
 	s.acceptEditSessionsMu.Unlock()
 }
 
-// isEditTool returns true for tools that modify files or perform common
+// editTools names the tools that modify files or perform common
 // filesystem operations. Used by acceptEdits mode to auto-approve edits
 // while still prompting for bash, network, and other side-effectful tools.
 var editTools = map[string]bool{
-	"edit":      true,
-	"multiedit": true,
-	"write":     true,
-	"rename":    true,
+	"edit":       true,
+	"multiedit":  true,
+	"write":      true,
+	"lsp_rename": true,
 }
 
 func (s *permissionService) SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification] {

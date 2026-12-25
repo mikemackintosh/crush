@@ -21,11 +21,12 @@ import (
 
 // Prompt represents a template-based prompt generator.
 type Prompt struct {
-	name       string
-	template   string
-	now        func() time.Time
-	platform   string
-	workingDir string
+	name         string
+	template     string
+	now          func() time.Time
+	platform     string
+	workingDir   string
+	touchedFiles []string // Files read/touched in current session (for path-scoped rules)
 }
 
 type PromptDat struct {
@@ -64,6 +65,14 @@ func WithPlatform(platform string) Option {
 func WithWorkingDir(workingDir string) Option {
 	return func(p *Prompt) {
 		p.workingDir = workingDir
+	}
+}
+
+// WithTouchedFiles sets the list of files read/touched in the current session.
+// Used by path-scoped rules to determine which conditional rules to load.
+func WithTouchedFiles(files []string) Option {
+	return func(p *Prompt) {
+		p.touchedFiles = files
 	}
 }
 
@@ -229,6 +238,26 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 	for _, files := range globalContextFiles {
 		data.GlobalContextFiles = append(data.GlobalContextFiles, files...)
 	}
+
+	// Load path-scoped rules from configured directories.
+	// Rules without paths: frontmatter are always loaded.
+	// Rules with paths: are loaded when matching files were touched this session,
+	// or unconditionally if no touched-file tracking is available yet.
+	if len(cfg.Options.RulesPaths) > 0 {
+		alwaysRules, scopedRules := LoadRules(cfg.Options.RulesPaths, store.WorkingDir())
+		data.ContextFiles = append(data.ContextFiles, alwaysRules...)
+		if len(p.touchedFiles) > 0 {
+			// Filter scoped rules by touched files.
+			matchedRules := FilterScopedRules(scopedRules, p.touchedFiles)
+			data.ContextFiles = append(data.ContextFiles, matchedRules...)
+		} else {
+			// No touched-file info available; load all scoped rules.
+			for _, r := range scopedRules {
+				data.ContextFiles = append(data.ContextFiles, r.ContextFile)
+			}
+		}
+	}
+
 	return data, nil
 }
 

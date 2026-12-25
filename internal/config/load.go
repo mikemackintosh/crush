@@ -625,6 +625,24 @@ func (c *Config) setDefaults(workingDir, dataDir string) {
 	// Project specific skills dirs.
 	c.Options.SkillsPaths = append(c.Options.SkillsPaths, ProjectSkillsDir(workingDir)...)
 
+	// Add default rules directories if not already present.
+	defaultRulesDirs := []string{".agents/rules"}
+	for _, dir := range defaultRulesDirs {
+		full := filepath.Join(workingDir, dir)
+		if !slices.Contains(c.Options.RulesPaths, full) {
+			c.Options.RulesPaths = append(c.Options.RulesPaths, full)
+		}
+	}
+	// Also check git root for monorepo-level rules.
+	if root := worktreeRoot(workingDir); root != "" && root != workingDir {
+		for _, dir := range defaultRulesDirs {
+			full := filepath.Join(root, dir)
+			if !slices.Contains(c.Options.RulesPaths, full) {
+				c.Options.RulesPaths = append(c.Options.RulesPaths, full)
+			}
+		}
+	}
+
 	if str, ok := os.LookupEnv("CRUSH_DISABLE_PROVIDER_AUTO_UPDATE"); ok {
 		c.Options.DisableProviderAutoUpdate, _ = strconv.ParseBool(str)
 	}

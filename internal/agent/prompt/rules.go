@@ -12,7 +12,7 @@ import (
 // RuleFile represents a parsed rule file with optional path-scoping frontmatter.
 type RuleFile struct {
 	Path    string
-	Content string // Body content (frontmatter stripped)
+	Content string   // Body content (frontmatter stripped)
 	Paths   []string // Glob patterns; empty means always-load
 }
 

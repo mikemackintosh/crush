@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/filepathext"
+	"github.com/charmbracelet/crush/internal/fsext"
 	"github.com/charmbracelet/crush/internal/home"
 	"github.com/charmbracelet/crush/internal/shell"
 	"github.com/charmbracelet/crush/internal/skills"
@@ -106,20 +107,25 @@ func (p *Prompt) Build(ctx context.Context, provider, model string, store *confi
 	return sb.String(), nil
 }
 
-func processFile(filePath string) *ContextFile {
+// processFile reads a context file. Its imports are limited to root, unless
+// that is empty; see [ExpandImports].
+func processFile(filePath, root string) *ContextFile {
 	content, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil
 	}
-	// Expand @path/to/file imports recursively (up to 4 hops).
-	expanded := ExpandImports(string(content), filePath, 0)
+	if root != "" && !fsext.IsWithin(filePath, root) {
+		// Configured from outside the project, so its neighbors are fair game.
+		root = filepath.Dir(filePath)
+	}
+	expanded := ExpandImports(string(content), filePath, root)
 	return &ContextFile{
 		Path:    filePath,
 		Content: expanded,
 	}
 }
 
-func processContextPath(p string, store *config.ConfigStore) []ContextFile {
+func processContextPath(p, root string, store *config.ConfigStore) []ContextFile {
 	var contexts []ContextFile
 	fullPath := filepathext.SmartJoin(store.WorkingDir(), p)
 	info, err := os.Stat(fullPath)
@@ -132,14 +138,14 @@ func processContextPath(p string, store *config.ConfigStore) []ContextFile {
 				return err
 			}
 			if !d.IsDir() {
-				if result := processFile(path); result != nil {
+				if result := processFile(path, root); result != nil {
 					contexts = append(contexts, *result)
 				}
 			}
 			return nil
 		})
 	} else {
-		result := processFile(fullPath)
+		result := processFile(fullPath, root)
 		if result != nil {
 			contexts = append(contexts, *result)
 		}
@@ -161,7 +167,8 @@ func expandPath(path string, store *config.ConfigStore) string {
 }
 
 // loadContextFiles loads and deduplicates context files from a list of paths.
-func loadContextFiles(paths []string, store *config.ConfigStore) map[string][]ContextFile {
+// Their imports are limited to root, unless that is empty.
+func loadContextFiles(paths []string, root string, store *config.ConfigStore) map[string][]ContextFile {
 	files := map[string][]ContextFile{}
 	for _, pth := range paths {
 		expanded := expandPath(pth, store)
@@ -169,7 +176,7 @@ func loadContextFiles(paths []string, store *config.ConfigStore) map[string][]Co
 		if _, ok := files[pathKey]; ok {
 			continue
 		}
-		files[pathKey] = processContextPath(expanded, store)
+		files[pathKey] = processContextPath(expanded, root, store)
 	}
 	return files
 }
@@ -179,8 +186,9 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 	platform := cmp.Or(p.platform, runtime.GOOS)
 
 	cfg := store.Config()
-	contextFiles := loadContextFiles(cfg.Options.ContextPaths, store)
-	globalContextFiles := loadContextFiles(cfg.Options.GlobalContextPaths, store)
+	contextFiles := loadContextFiles(cfg.Options.ContextPaths, config.ProjectBoundary(store.WorkingDir()), store)
+	// These are the user's own, so they may import from anywhere.
+	globalContextFiles := loadContextFiles(cfg.Options.GlobalContextPaths, "", store)
 
 	// Discover and load skills metadata.
 	var availSkillXML string

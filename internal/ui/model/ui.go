@@ -4808,7 +4808,7 @@ func (m *UI) switchPlanToYolo() tea.Cmd {
 const (
 	planModeBannerMsg  = "Plan with Crush before generating any code."
 	yoloModeBannerMsg  = "Skip permission prompts. System level commands will be blocked."
-	editsModeBannerMsg = "Auto-approve file edits for this session. Everything else still asks."
+	editsModeBannerMsg = "Auto-approve edits to project files for this session. Everything else still asks."
 	autoModeBannerMsg  = "Auto-approve all tool permissions for this session."
 )
 

@@ -110,6 +110,7 @@ func NewWriteTool(
 				permission.CreatePermissionRequest{
 					SessionID:   sessionID,
 					Path:        fsext.PathOrPrefix(filePath, workingDir),
+					Files:       []string{filePath},
 					ToolCallID:  call.ID,
 					ToolName:    WriteToolName,
 					Action:      "write",

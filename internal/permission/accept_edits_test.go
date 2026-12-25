@@ -17,7 +17,7 @@ func TestAcceptEditSession(t *testing.T) {
 	ask := func(session, tool string) bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
-		ok, _ := s.Request(ctx, CreatePermissionRequest{SessionID: session, ToolName: tool, ToolCallID: tool, Path: "."})
+		ok, _ := s.Request(ctx, CreatePermissionRequest{SessionID: session, ToolName: tool, ToolCallID: tool, Path: ".", Files: []string{"main.go"}})
 		return ok
 	}
 	for _, tool := range []string{"edit", "multiedit", "write", "lsp_rename"} {

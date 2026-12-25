@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/charmbracelet/crush/internal/csync"
+	"github.com/charmbracelet/crush/internal/fsext"
 	"github.com/charmbracelet/crush/internal/pubsub"
 	"github.com/google/uuid"
 )
@@ -43,6 +44,8 @@ type CreatePermissionRequest struct {
 	Action      string `json:"action"`
 	Params      any    `json:"params"`
 	Path        string `json:"path"`
+	// Files are the files the call would change, for tools that edit files.
+	Files []string `json:"files,omitempty"`
 }
 
 type PermissionNotification struct {
@@ -214,13 +217,13 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 		ToolCallID: opts.ToolCallID,
 	})
 
-	// acceptEdits mode: auto-approve file edit tools but still prompt for
-	// bash, network, and other side-effectful operations.
+	// acceptEdits mode: auto-approve edits to the project's own files, but
+	// still prompt for everything else a tool can do.
 	s.acceptEditSessionsMu.RLock()
 	acceptEdit := s.acceptEditSessions[opts.SessionID]
 	s.acceptEditSessionsMu.RUnlock()
 
-	if acceptEdit && editTools[opts.ToolName] {
+	if acceptEdit && editTools[opts.ToolName] && s.ordinaryEdit(opts.Files) {
 		s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
 			ToolCallID: opts.ToolCallID,
 			Granted:    true,
@@ -252,6 +255,12 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 
 	if dir == "." {
 		dir = s.workingDir
+	}
+	// Approving edits here for the whole session must not cover protected
+	// files that happen to be in the same project, so those are asked about,
+	// and remembered, by name.
+	if i := slices.IndexFunc(opts.Files, IsProtected); i >= 0 {
+		dir = opts.Files[i]
 	}
 	permission := PermissionRequest{
 		ID:          uuid.New().String(),
@@ -328,6 +337,20 @@ var editTools = map[string]bool{
 	"multiedit":  true,
 	"write":      true,
 	"lsp_rename": true,
+}
+
+// ordinaryEdit reports whether files are all inside the project and none of
+// them is protected. It is false when a tool does not say what it changes.
+func (s *permissionService) ordinaryEdit(files []string) bool {
+	for _, file := range files {
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(s.workingDir, file)
+		}
+		if !fsext.IsWithin(file, s.workingDir) || IsProtected(file) {
+			return false
+		}
+	}
+	return len(files) > 0
 }
 
 func (s *permissionService) SubscribeNotifications(ctx context.Context) <-chan pubsub.Event[PermissionNotification] {

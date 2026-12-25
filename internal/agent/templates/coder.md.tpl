@@ -432,3 +432,23 @@ The following is personal content added by the user that they'd like you to foll
 {{end}}
 </user_preferences>
 {{end}}
+{{if .MemoryFilePath}}
+
+# Auto Memory
+You have a persistent memory file at `{{.MemoryFilePath}}` that survives across sessions. Use it to store learnings, preferences, and patterns you discover while working on this project.
+
+**When to write to memory:**
+- You learn a build/test/lint command specific to this project
+- You discover a code convention or pattern not documented elsewhere
+- The user corrects or clarifies something about their workflow
+- You find a gotcha, workaround, or non-obvious behavior
+
+**How to write:**
+- Use the `edit` or `write` tool to append/update the memory file
+- Keep entries concise: one bullet per learning
+- Organize under headings (## Build, ## Testing, ## Conventions, etc.)
+- Do NOT store secrets, tokens, or credentials
+- Do NOT duplicate information already in AGENTS.md or other context files
+
+If the memory file doesn't exist yet, create it with a `# Project Memory` heading.
+{{end}}

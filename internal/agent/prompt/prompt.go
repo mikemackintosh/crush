@@ -41,6 +41,7 @@ type PromptDat struct {
 	ContextFiles       []ContextFile
 	GlobalContextFiles []ContextFile
 	AvailSkillXML      string
+	MemoryFilePath     string // Path to auto-memory file for agent to update
 }
 
 type ContextFile struct {
@@ -217,14 +218,15 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 
 	isGit := isGitRepo(store.WorkingDir())
 	data := PromptDat{
-		Provider:      provider,
-		Model:         model,
-		Config:        *cfg,
-		WorkingDir:    filepath.ToSlash(workingDir),
-		IsGitRepo:     isGit,
-		Platform:      platform,
-		Date:          p.now().Format("1/2/2006"),
-		AvailSkillXML: availSkillXML,
+		Provider:       provider,
+		Model:          model,
+		Config:         *cfg,
+		WorkingDir:     filepath.ToSlash(workingDir),
+		IsGitRepo:      isGit,
+		Platform:       platform,
+		Date:           p.now().Format("1/2/2006"),
+		AvailSkillXML:  availSkillXML,
+		MemoryFilePath: cfg.Options.MemoryFile,
 	}
 	if isGit {
 		var err error
@@ -239,6 +241,16 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 	}
 	for _, files := range globalContextFiles {
 		data.GlobalContextFiles = append(data.GlobalContextFiles, files...)
+	}
+
+	// Load auto-memory file if it exists.
+	if cfg.Options.MemoryFile != "" {
+		if memContent, err := os.ReadFile(cfg.Options.MemoryFile); err == nil && len(memContent) > 0 {
+			data.ContextFiles = append(data.ContextFiles, ContextFile{
+				Path:    "memory",
+				Content: string(memContent),
+			})
+		}
 	}
 
 	// Load path-scoped rules from configured directories.

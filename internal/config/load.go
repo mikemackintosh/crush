@@ -643,6 +643,11 @@ func (c *Config) setDefaults(workingDir, dataDir string) {
 		}
 	}
 
+	// Set default memory file path if not configured.
+	if c.Options.MemoryFile == "" {
+		c.Options.MemoryFile = filepath.Join(dataDir, "memory.md")
+	}
+
 	if str, ok := os.LookupEnv("CRUSH_DISABLE_PROVIDER_AUTO_UPDATE"); ok {
 		c.Options.DisableProviderAutoUpdate, _ = strconv.ParseBool(str)
 	}

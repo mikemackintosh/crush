@@ -27,6 +27,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/crush/internal/agent"
 	"github.com/charmbracelet/crush/internal/agent/hyper"
 	"github.com/charmbracelet/crush/internal/agent/notify"
 	agenttools "github.com/charmbracelet/crush/internal/agent/tools"
@@ -863,6 +864,8 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd := m.dispatchBusyRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case promptRefusedMsg:
+		cmds = append(cmds, m.restoreRefusedPrompt(msg))
 	case agentRunSubmittedMsg:
 		// A prompt was just accepted (run started or enqueued): fetch the
 		// authoritative busy/queue state to confirm the optimistic values
@@ -1022,16 +1025,16 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prevHasInProgress := hasInProgressTodo(m.session.Todos)
 			prevPillsHeight := m.pillsAreaHeight()
 			m.updateHyperCredits()
-			
+
 			// Check if title changed and invalidate frames so terminal title updates.
 			titleChanged := m.session.Title != msg.Payload.Title
-			
+
 			m.session = &msg.Payload
-			
+
 			if titleChanged {
 				m.invalidateFrames()
 			}
-			
+
 			cmds = append(cmds, m.sessionContextChanged(msg.Payload))
 			if !prevHasInProgress && hasInProgressTodo(m.session.Todos) {
 				m.todoIsSpinning = true
@@ -3813,7 +3816,7 @@ func (m *UI) View() tea.View {
 	}
 	v.MouseMode = mouseMode(m.mouseEnabled, m.activeInline != nil || m.contextDialog() != nil)
 	v.ReportFocus = m.caps.ReportFocusEvents
-	
+
 	// Build terminal title with session intent if available.
 	title := "crush"
 	if m.hasSession() && m.session.Title != "" {
@@ -5364,6 +5367,13 @@ func (m *UI) sendMessageInternal(content string, hidden bool, attachments ...mes
 			runCtx = message.WithHiddenUserMessage(runCtx)
 		}
 		err := m.com.Workspace.AgentRun(runCtx, sessionID, content, attachments...)
+		if errors.Is(err, agent.ErrSessionInUse) {
+			refused := promptRefusedMsg{err: err}
+			if !hidden {
+				refused.content, refused.attachments = content, attachments
+			}
+			return refused
+		}
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return util.InfoMsg{
 				Type: util.InfoTypeError,
@@ -5373,6 +5383,24 @@ func (m *UI) sendMessageInternal(content string, hidden bool, attachments ...mes
 		return agentRunSubmittedMsg{}
 	})
 	return tea.Batch(cmds...)
+}
+
+// restoreRefusedPrompt puts a prompt that was never sent back in the editor,
+// ahead of anything typed since.
+func (m *UI) restoreRefusedPrompt(msg promptRefusedMsg) tea.Cmd {
+	if typed := m.textarea.Value(); msg.content != "" && typed != "" {
+		msg.content += "\n" + typed
+	}
+	if msg.content != "" {
+		m.textarea.SetValue(msg.content)
+		m.textarea.MoveToEnd()
+	}
+	for _, attachment := range msg.attachments {
+		m.attachments.Update(attachment)
+	}
+	// sendMessage marked the agent busy ahead of a run that never began.
+	m.invalidateBusyCaches()
+	return tea.Batch(m.dispatchBusyRefresh(), util.ReportError(msg.err))
 }
 
 // runShellCommand executes a shell command server-side without triggering

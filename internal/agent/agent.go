@@ -203,6 +203,7 @@ type sessionAgent struct {
 	tools              *csync.Slice[fantasy.AgentTool]
 
 	isSubAgent           bool
+	dataDir              string
 	sessions             session.Service
 	messages             message.Service
 	disableAutoSummarize bool
@@ -259,6 +260,7 @@ type SessionAgentOptions struct {
 	IsSubAgent           bool
 	DisableAutoSummarize bool
 	IsYolo               bool
+	DataDir              string // where sessions are claimed; empty means they are not
 	Sessions             session.Service
 	Messages             message.Service
 	Tools                []fantasy.AgentTool
@@ -275,6 +277,7 @@ func NewSessionAgent(
 		systemPromptPrefix:   csync.NewValue(opts.SystemPromptPrefix),
 		systemPrompt:         csync.NewValue(opts.SystemPrompt),
 		isSubAgent:           opts.IsSubAgent,
+		dataDir:              opts.DataDir,
 		sessions:             opts.Sessions,
 		messages:             opts.Messages,
 		disableAutoSummarize: opts.DisableAutoSummarize,
@@ -666,6 +669,27 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		return nil, nil
 	}
 
+	// Idle here, but another window may be running this session. A sub-agent's
+	// session belongs to the run that started it, which holds its own claim.
+	if !a.isSubAgent {
+		release, err := claimSession(a.dataDir, call.SessionID)
+		if err != nil {
+			if call.Accepted != nil {
+				call.Accepted.Close()
+			}
+			sessMu.Unlock()
+			// As for cancel-on-entry: the defer that reports the end of a run is
+			// not installed yet, and `crush run` waits for that report.
+			a.publishRunComplete(ctx, call, notify.RunComplete{
+				SessionID: call.SessionID,
+				RunID:     call.RunID,
+				Error:     err.Error(),
+			})
+			return nil, err
+		}
+		defer release()
+	}
+
 	// Idle: become the active run. Register the cancel func before dropping
 	// the lock so a Cancel that arrives between here and assistant creation
 	// is not lost.
@@ -829,6 +853,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 
 	var stepMessages []fantasy.Message
 	var shouldSummarize bool
+	var stoppedNote string // why the agent was stopped, when it was going in circles
 	sanitizedToolCalls := make(map[string]bool)
 	// Don't send MaxOutputTokens if 0 — some providers (e.g. LM Studio) reject it
 	var maxOutputTokens *int64
@@ -1099,7 +1124,13 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				return false
 			},
 			func(steps []fantasy.StepResult) bool {
-				return hasRepeatedToolCalls(steps, loopDetectionWindowSize, loopDetectionMaxRepeats)
+				switch {
+				case hasRepeatedToolCalls(steps, loopDetectionWindowSize, loopDetectionMaxRepeats):
+					stoppedNote = repeatedCallsNote
+				case onlyRechecksRepository(steps, maxRepositoryRechecks):
+					stoppedNote = recheckNote
+				}
+				return stoppedNote != ""
 			},
 		},
 	})
@@ -1234,6 +1265,24 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			return nil, updateErr
 		}
 		return nil, err
+	}
+
+	// Say why, or the turn just ends on a tool result and looks finished. It is
+	// saved as the assistant's own words so the next turn knows as well.
+	if stoppedNote != "" && !shouldSummarize {
+		note, noteErr := a.messages.Create(ctx, call.SessionID, message.CreateMessageParams{
+			Role:     message.Assistant,
+			Model:    largeModel.ModelCfg.Model,
+			Provider: largeModel.ModelCfg.Provider,
+			Parts: []message.ContentPart{
+				message.TextContent{Text: stoppedNote},
+				message.Finish{Reason: message.FinishReasonEndTurn, Time: time.Now().Unix()},
+			},
+		})
+		if noteErr != nil {
+			return nil, noteErr
+		}
+		currentAssistant = &note
 	}
 
 	if shouldSummarize && call.OnPreCompact != nil {
@@ -1382,6 +1431,13 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 func (a *sessionAgent) Summarize(ctx context.Context, sessionID string, opts fantasy.ProviderOptions, onAuthRefresh func(context.Context, *fantasy.ProviderError) error) error {
 	if a.IsSessionBusy(sessionID) {
 		return ErrSessionBusy
+	}
+	if !a.isSubAgent {
+		release, err := claimSession(a.dataDir, sessionID)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 
 	// Copy mutable fields under lock to avoid races with SetModels.

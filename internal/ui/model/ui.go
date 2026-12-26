@@ -5299,6 +5299,22 @@ func (m *UI) openThemeEditorDialog(themeName string) {
 	m.dialog.OpenDialog(themeDialog)
 }
 
+// generateInitialTitle creates a short title from the first user message.
+func generateInitialTitle(prompt string) string {
+	// Take first 50 chars, trim to last word boundary if possible.
+	if len(prompt) <= 50 {
+		return strings.TrimSpace(prompt)
+	}
+	
+	truncated := prompt[:50]
+	// Try to break at a space to avoid mid-word cuts.
+	if idx := strings.LastIndex(truncated, " "); idx > 20 {
+		truncated = truncated[:idx]
+	}
+	
+	return strings.TrimSpace(truncated) + "..."
+}
+
 // sendMessage sends a message with the given content and attachments.
 func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.Cmd {
 	if name, arg, ok := parseSlashCommand(content); ok && len(attachments) == 0 {
@@ -5336,6 +5352,30 @@ func (m *UI) sendMessageInternal(content string, hidden bool, attachments ...mes
 		if newSession.ID != "" {
 			m.adoptNewSession(newSession)
 			cmds = append(cmds, m.loadSession(newSession.ID))
+			
+			// Update session title immediately based on first message for better terminal tab display.
+			initialTitle := generateInitialTitle(content)
+			if initialTitle != "" && initialTitle != "New Session" {
+				cmds = append(cmds, func() tea.Msg {
+					ctx := context.Background()
+					sess, err := m.com.Workspace.GetSession(ctx, newSession.ID)
+					if err != nil {
+						return util.InfoMsg{
+							Type: util.InfoTypeError,
+							Msg:  fmt.Sprintf("Failed to get session: %v", err),
+						}
+					}
+					sess.Title = initialTitle
+					_, err = m.com.Workspace.SaveSession(ctx, sess)
+					if err != nil {
+						return util.InfoMsg{
+							Type: util.InfoTypeError,
+							Msg:  fmt.Sprintf("Failed to set session title: %v", err),
+						}
+					}
+					return nil
+				})
+			}
 		}
 		m.setState(uiChat, m.focus)
 	}

@@ -1022,7 +1022,16 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prevHasInProgress := hasInProgressTodo(m.session.Todos)
 			prevPillsHeight := m.pillsAreaHeight()
 			m.updateHyperCredits()
+			
+			// Check if title changed and invalidate frames so terminal title updates.
+			titleChanged := m.session.Title != msg.Payload.Title
+			
 			m.session = &msg.Payload
+			
+			if titleChanged {
+				m.invalidateFrames()
+			}
+			
 			cmds = append(cmds, m.sessionContextChanged(msg.Payload))
 			if !prevHasInProgress && hasInProgressTodo(m.session.Todos) {
 				m.todoIsSpinning = true

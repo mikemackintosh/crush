@@ -1,7 +1,6 @@
 package dialog
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -9,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/crush/internal/message"
+	"github.com/charmbracelet/crush/internal/ui/attachments"
 	"github.com/charmbracelet/crush/internal/ui/common"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -19,16 +18,17 @@ const QuickCaptureID = "quick_capture"
 
 // QuickCapture represents a dialog for quickly capturing notes/items to RocketBox.
 type QuickCapture struct {
-	com       *common.Common
-	editor    textarea.Model
-	attachments []message.Attachment
-	keyMap    struct {
-		Submit  key.Binding
-		Close   key.Binding
-		Newline key.Binding
+	com         *common.Common
+	editor      textarea.Model
+	attachments *attachments.Attachments
+	keyMap      struct {
+		Submit    key.Binding
+		Close     key.Binding
+		Newline   key.Binding
+		PasteImage key.Binding
 	}
-	help help.Model
-	width int
+	help   help.Model
+	width  int
 	height int
 }
 
@@ -63,6 +63,27 @@ func NewQuickCapture(com *common.Common) *QuickCapture {
 		key.WithKeys("shift+enter", "alt+enter"),
 		key.WithHelp("shift+enter", "newline"),
 	)
+	qc.keyMap.PasteImage = key.NewBinding(
+		key.WithKeys("ctrl+v"),
+		key.WithHelp("ctrl+v", "paste image"),
+	)
+
+	// Initialize attachments component with themed styles.
+	qc.attachments = attachments.New(
+		attachments.NewRenderer(
+			com.Styles.Attachments.Normal,
+			com.Styles.Attachments.Deleting,
+			com.Styles.Attachments.Image,
+			com.Styles.Attachments.Text,
+			com.Styles.Attachments.Skill,
+			com.Styles.Attachments.Remove,
+		),
+		attachments.Keymap{
+			DeleteMode: key.NewBinding(key.WithKeys("delete")),
+			DeleteAll:  key.NewBinding(key.WithKeys("ctrl+backspace")),
+			Escape:     key.NewBinding(key.WithKeys("esc")),
+		},
+	)
 
 	qc.help = help.New()
 	qc.help.ShortSeparator = " · "
@@ -84,12 +105,13 @@ func (qc *QuickCapture) HandleMsg(msg tea.Msg) Action {
 			return ActionClose{}
 		case key.Matches(msg, qc.keyMap.Submit):
 			text := strings.TrimSpace(qc.editor.Value())
-			if text == "" && len(qc.attachments) == 0 {
+			attList := qc.attachments.List()
+			if text == "" && len(attList) == 0 {
 				return nil
 			}
 			return ActionQuickCapture{
 				Text:        text,
-				Attachments: qc.attachments,
+				Attachments: attList,
 			}
 		case key.Matches(msg, qc.keyMap.Newline):
 			var cmd tea.Cmd
@@ -135,12 +157,10 @@ func (qc *QuickCapture) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		qc.editor.View(),
 	}
 
-	if len(qc.attachments) > 0 {
+	attList := qc.attachments.List()
+	if len(attList) > 0 {
 		parts = append(parts, "")
-		parts = append(parts, fmt.Sprintf("📎 %d attachment(s)", len(qc.attachments)))
-		for _, att := range qc.attachments {
-			parts = append(parts, fmt.Sprintf("  • %s", att.FileName))
-		}
+		parts = append(parts, qc.attachments.Render(qc.width-4))
 	}
 
 	parts = append(parts, "", hint)

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -589,6 +590,19 @@ func (w *AppWorkspace) App() *app.App {
 // Store returns the underlying config store.
 func (w *AppWorkspace) Store() *config.ConfigStore {
 	return w.store
+}
+
+// ExecuteMCPTool calls an MCP tool on the named server with JSON args.
+func (w *AppWorkspace) ExecuteMCPTool(ctx context.Context, serverName, toolName string, args map[string]any) (string, error) {
+	input, err := json.Marshal(args)
+	if err != nil {
+		return "", fmt.Errorf("marshal args: %w", err)
+	}
+	result, err := mcptools.RunTool(ctx, w.store, serverName, toolName, string(input))
+	if err != nil {
+		return "", err
+	}
+	return result.Content, nil
 }
 
 // Compile-time check that AppWorkspace implements Workspace.

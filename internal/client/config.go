@@ -331,6 +331,27 @@ func (c *Client) MCPForgetAuth(ctx context.Context, id, name string) error {
 	return nil
 }
 
+// ExecuteMCPTool calls an MCP tool on the named server with JSON args.
+func (c *Client) ExecuteMCPTool(ctx context.Context, id, serverName, toolName string, args map[string]any) (*proto.ToolResponse, error) {
+	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/mcp/execute-tool", id), nil, jsonBody(struct {
+		ServerName string         `json:"server_name"`
+		ToolName   string         `json:"tool_name"`
+		Args       map[string]any `json:"args"`
+	}{ServerName: serverName, ToolName: toolName, Args: args}), http.Header{"Content-Type": []string{"application/json"}})
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute MCP tool: %w", err)
+	}
+	defer rsp.Body.Close()
+	if rsp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("failed to execute MCP tool: status code %d", rsp.StatusCode)
+	}
+	var result proto.ToolResponse
+	if err := json.NewDecoder(rsp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to decode MCP tool response: %w", err)
+	}
+	return &result, nil
+}
+
 func (c *Client) MCPReconnect(ctx context.Context, id, name string) error {
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/mcp/reconnect", id), nil, jsonBody(struct {
 		Name string `json:"name"`

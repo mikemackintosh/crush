@@ -857,6 +857,15 @@ func (w *ClientWorkspace) MCPForgetAuth(ctx context.Context, name string) error 
 	return w.client.MCPForgetAuth(ctx, w.workspaceID(), name)
 }
 
+// ExecuteMCPTool calls an MCP tool on the named server with JSON args.
+func (w *ClientWorkspace) ExecuteMCPTool(ctx context.Context, serverName, toolName string, args map[string]any) (string, error) {
+	result, err := w.client.ExecuteMCPTool(ctx, w.workspaceID(), serverName, toolName, args)
+	if err != nil {
+		return "", err
+	}
+	return result.Content, nil
+}
+
 // -- Lifecycle --
 
 func (w *ClientWorkspace) Subscribe(program *tea.Program) {

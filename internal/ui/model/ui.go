@@ -2139,6 +2139,12 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 
+	case dialog.ActionQuickCapture:
+		m.dialog.CloseDialog(dialog.QuickCaptureID)
+		if cmd := m.submitQuickCapture(msg.Text, msg.Attachments); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+
 	// Command dialog messages.
 	case dialog.ActionToggleYoloMode:
 		if cmd := m.toggleYolo(); cmd != nil {
@@ -3049,6 +3055,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			return true
 		case key.Matches(msg, m.keyMap.Sessions):
 			if cmd := m.openSessionsDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.QuickCapture):
+			if cmd := m.openQuickCaptureDialog(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 			return true
@@ -5629,6 +5640,52 @@ func (m *UI) openSessionsDialog() tea.Cmd {
 
 	m.dialog.OpenDialog(dialog)
 	return nil
+}
+
+// openQuickCaptureDialog opens the quick capture dialog for filing RocketBox items.
+func (m *UI) openQuickCaptureDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.QuickCaptureID) {
+		m.dialog.BringToFront(dialog.QuickCaptureID)
+		return nil
+	}
+	qcDialog := dialog.NewQuickCapture(m.com)
+	m.dialog.OpenDialog(qcDialog)
+	return nil
+}
+
+// submitQuickCapture submits the quick capture content to RocketBox via MCP.
+func (m *UI) submitQuickCapture(text string, attachments []message.Attachment) tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+
+		// Build args for the create_work_item tool.
+		args := map[string]any{
+			"title": text,
+		}
+
+		// If there are attachments, include them as description or metadata.
+		if len(attachments) > 0 {
+			var attachmentNames []string
+			for _, att := range attachments {
+				attachmentNames = append(attachmentNames, att.FileName)
+			}
+			args["description"] = fmt.Sprintf("Attachments: %s", strings.Join(attachmentNames, ", "))
+		}
+
+		// Call the RocketBox MCP server's create_work_item tool.
+		result, err := m.com.Workspace.ExecuteMCPTool(ctx, "rocketbox", "create_work_item", args)
+		if err != nil {
+			return util.InfoMsg{
+				Type: util.InfoTypeError,
+				Msg:  fmt.Sprintf("Failed to create RocketBox item: %v", err),
+			}
+		}
+
+		return util.InfoMsg{
+			Type: util.InfoTypeSuccess,
+			Msg:  fmt.Sprintf("Created RocketBox item: %s", result),
+		}
+	}
 }
 
 // openFilesDialog opens the file picker dialog.

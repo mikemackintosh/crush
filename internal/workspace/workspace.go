@@ -262,6 +262,8 @@ type Workspace interface {
 	// MCPForgetAuth drops a server's stored OAuth token and leaves it
 	// awaiting authentication, so the user can sign in again.
 	MCPForgetAuth(ctx context.Context, name string) error
+	// ExecuteMCPTool calls an MCP tool on the named server with JSON args.
+	ExecuteMCPTool(ctx context.Context, serverName, toolName string, args map[string]any) (string, error)
 
 	// Events
 	Subscribe(program *tea.Program)

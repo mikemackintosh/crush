@@ -258,6 +258,12 @@ type ActionFilePickerSelected struct {
 	Path string
 }
 
+// ActionQuickCapture is emitted when the user submits the quick capture dialog.
+type ActionQuickCapture struct {
+	Text        string
+	Attachments []message.Attachment
+}
+
 // Cmd returns a command that reads the file at path and sends a
 // [message.Attachement] to the program.
 func (a ActionFilePickerSelected) Cmd() tea.Cmd {

@@ -3816,11 +3816,17 @@ func (m *UI) View() tea.View {
 	
 	// Build terminal title with session intent if available.
 	title := "crush"
-	if m.hasSession() && m.session.Title != "" {
-		// Use session title as the primary identifier.
-		title += ": " + m.session.Title
+	if m.hasSession() {
+		sessionTitle := strings.TrimSpace(m.session.Title)
+		if sessionTitle != "" && sessionTitle != "New Session" && sessionTitle != "Untitled Session" {
+			// Use session title as the primary identifier.
+			title += ": " + sessionTitle
+		} else {
+			// Fallback to working directory for placeholder titles.
+			title += " " + home.Short(m.com.Workspace.WorkingDir())
+		}
 	} else {
-		// Fallback to working directory.
+		// No session yet, show working directory.
 		title += " " + home.Short(m.com.Workspace.WorkingDir())
 	}
 	title += m.titleModeSuffix()

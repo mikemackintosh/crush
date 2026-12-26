@@ -69,3 +69,9 @@ type Session struct {
 	Todos            sql.NullString `json:"todos"`
 	ForkedFrom       sql.NullString `json:"forked_from"`
 }
+
+type SessionEnvironment struct {
+	SessionID        string `json:"session_id"`
+	Environment      string `json:"environment"`
+	SummaryMessageID string `json:"summary_message_id"`
+}

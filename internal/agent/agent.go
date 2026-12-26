@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -690,13 +692,31 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	promptPrefix := a.systemPromptPrefix.Get()
 	var instructions strings.Builder
 
-	for _, server := range mcp.GetStates() {
+	// In name order: a map's order changes from run to run, and with it the
+	// prompt that providers cache.
+	states := mcp.GetStates()
+	for _, name := range slices.Sorted(maps.Keys(states)) {
+		server := states[name]
 		if server.State != mcp.StateConnected {
 			continue
 		}
 		if s := server.Client.InitializeResult().Instructions; s != "" {
 			instructions.WriteString(s)
 			instructions.WriteString("\n\n")
+		}
+	}
+
+	currentSession, err := a.sessions.Get(ctx, call.SessionID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get session: %w", err)
+	}
+
+	// A sub-agent's session is never resumed, so it has nothing to hold on to.
+	if !a.isSubAgent {
+		systemPrompt, err = a.sessions.PinEnvironment(ctx, currentSession, systemPrompt)
+		if err != nil {
+			// Costs a cached prompt at worst, so not worth failing the turn.
+			slog.Warn("Failed to keep the session's environment snapshot", "error", err)
 		}
 	}
 
@@ -717,11 +737,6 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	)
 
 	sessionLock := sync.Mutex{}
-	currentSession, err := a.sessions.Get(ctx, call.SessionID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get session: %w", err)
-	}
-
 	msgs, err := a.getSessionMessages(ctx, currentSession)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get session messages: %w", err)

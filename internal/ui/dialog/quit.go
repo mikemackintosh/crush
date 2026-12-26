@@ -24,6 +24,11 @@ type Quit struct {
 		Close,
 		Quit key.Binding
 	}
+
+	// Mouse hit detection state.
+	buttonCompositor *lipgloss.Compositor
+	buttonOpts       []common.ButtonOpts
+	buttonSpacing    string
 }
 
 var _ Dialog = (*Quit)(nil)
@@ -70,6 +75,8 @@ func (*Quit) ID() string {
 // HandleMsg implements [Model].
 func (q *Quit) HandleMsg(msg tea.Msg) Action {
 	switch msg := msg.(type) {
+	case tea.MouseClickMsg:
+		return q.handleMouseClick(msg)
 	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, q.keyMap.Quit):
@@ -93,6 +100,23 @@ func (q *Quit) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
+// handleMouseClick checks if a click hit a button and responds immediately.
+func (q *Quit) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft {
+		return nil
+	}
+	idx := common.HitButtonIndex(q.buttonCompositor, msg.X, msg.Y)
+	if idx < 0 || idx >= 2 {
+		return nil
+	}
+	if idx == 0 {
+		// "Yep!" clicked.
+		return ActionQuit{}
+	}
+	// "Nope" clicked.
+	return ActionClose{}
+}
+
 // Draw implements [Dialog].
 func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	const (
@@ -108,7 +132,8 @@ func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		{Text: "Yep!", Selected: !q.selectedNo, Padding: 3},
 		{Text: "Nope", Selected: q.selectedNo, Padding: 3},
 	}
-	buttons := common.ButtonGroup(q.com.Styles, buttonOpts, " ")
+	spacing := " "
+	buttons := common.ButtonGroup(q.com.Styles, buttonOpts, spacing)
 	content := baseStyle.Render(
 		lipgloss.JoinVertical(
 			lipgloss.Center,
@@ -127,6 +152,30 @@ func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		frameStyle = frameStyle.Padding(1, 0)
 	}
 	view := frameStyle.Render(content)
+
+	// Compute absolute position of buttons for click detection.
+	viewHeight := lipgloss.Height(view)
+	viewWidth := lipgloss.Width(view)
+	viewX := (area.Dx() - viewWidth) / 2
+	viewY := (area.Dy() - viewHeight) / 2
+
+	// Buttons are on line 3 (question + blank + buttons).
+	// Add frame padding.
+	frameTop := frameStyle.GetVerticalFrameSize() / 2
+	buttonY := viewY + frameTop + 2 // question line + blank line
+
+	// Buttons are centered within the content.
+	buttonsRenderedWidth := lipgloss.Width(buttons)
+	contentStartX := viewX + frameStyle.GetHorizontalFrameSize()
+	buttonX := contentStartX + (lipgloss.Width(content)-buttonsRenderedWidth)/2
+
+	// Store compositor info and build hit detection compositor.
+	q.buttonOpts = buttonOpts
+	q.buttonSpacing = spacing
+	q.buttonCompositor = common.ButtonHitCompositor(
+		q.com.Styles, q.buttonOpts, q.buttonSpacing, buttonX, buttonY,
+	)
+
 	DrawCenter(scr, area, view)
 	return nil
 }

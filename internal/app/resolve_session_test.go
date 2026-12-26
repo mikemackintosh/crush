@@ -70,6 +70,10 @@ func (m *mockSessionService) Rename(context.Context, string, string) error {
 
 func (m *mockSessionService) SetForkedFrom(_ context.Context, _, _ string) error { return nil }
 
+func (m *mockSessionService) PinEnvironment(_ context.Context, _ session.Session, systemPrompt string) (string, error) {
+	return systemPrompt, nil
+}
+
 func (m *mockSessionService) Delete(context.Context, string) error {
 	return nil
 }

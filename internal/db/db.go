@@ -105,6 +105,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getSessionByIDStmt, err = db.PrepareContext(ctx, getSessionByID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetSessionByID: %w", err)
 	}
+	if q.getSessionEnvironmentStmt, err = db.PrepareContext(ctx, getSessionEnvironment); err != nil {
+		return nil, fmt.Errorf("error preparing query GetSessionEnvironment: %w", err)
+	}
 	if q.getToolUsageStmt, err = db.PrepareContext(ctx, getToolUsage); err != nil {
 		return nil, fmt.Errorf("error preparing query GetToolUsage: %w", err)
 	}
@@ -170,6 +173,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.renameSessionStmt, err = db.PrepareContext(ctx, renameSession); err != nil {
 		return nil, fmt.Errorf("error preparing query RenameSession: %w", err)
+	}
+	if q.setSessionEnvironmentStmt, err = db.PrepareContext(ctx, setSessionEnvironment); err != nil {
+		return nil, fmt.Errorf("error preparing query SetSessionEnvironment: %w", err)
 	}
 	if q.setSessionForkedFromStmt, err = db.PrepareContext(ctx, setSessionForkedFrom); err != nil {
 		return nil, fmt.Errorf("error preparing query SetSessionForkedFrom: %w", err)
@@ -323,6 +329,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getSessionByIDStmt: %w", cerr)
 		}
 	}
+	if q.getSessionEnvironmentStmt != nil {
+		if cerr := q.getSessionEnvironmentStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getSessionEnvironmentStmt: %w", cerr)
+		}
+	}
 	if q.getToolUsageStmt != nil {
 		if cerr := q.getToolUsageStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getToolUsageStmt: %w", cerr)
@@ -433,6 +444,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing renameSessionStmt: %w", cerr)
 		}
 	}
+	if q.setSessionEnvironmentStmt != nil {
+		if cerr := q.setSessionEnvironmentStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setSessionEnvironmentStmt: %w", cerr)
+		}
+	}
 	if q.setSessionForkedFromStmt != nil {
 		if cerr := q.setSessionForkedFromStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setSessionForkedFromStmt: %w", cerr)
@@ -519,6 +535,7 @@ type Queries struct {
 	getMessageStmt                       *sql.Stmt
 	getRecentActivityStmt                *sql.Stmt
 	getSessionByIDStmt                   *sql.Stmt
+	getSessionEnvironmentStmt            *sql.Stmt
 	getToolUsageStmt                     *sql.Stmt
 	getTotalStatsStmt                    *sql.Stmt
 	getUsageByDayStmt                    *sql.Stmt
@@ -541,6 +558,7 @@ type Queries struct {
 	listUserMessagesBySessionStmt        *sql.Stmt
 	recordFileReadStmt                   *sql.Stmt
 	renameSessionStmt                    *sql.Stmt
+	setSessionEnvironmentStmt            *sql.Stmt
 	setSessionForkedFromStmt             *sql.Stmt
 	updateMessageStmt                    *sql.Stmt
 	updateSessionStmt                    *sql.Stmt
@@ -578,6 +596,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMessageStmt:                       q.getMessageStmt,
 		getRecentActivityStmt:                q.getRecentActivityStmt,
 		getSessionByIDStmt:                   q.getSessionByIDStmt,
+		getSessionEnvironmentStmt:            q.getSessionEnvironmentStmt,
 		getToolUsageStmt:                     q.getToolUsageStmt,
 		getTotalStatsStmt:                    q.getTotalStatsStmt,
 		getUsageByDayStmt:                    q.getUsageByDayStmt,
@@ -600,6 +619,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listUserMessagesBySessionStmt:        q.listUserMessagesBySessionStmt,
 		recordFileReadStmt:                   q.recordFileReadStmt,
 		renameSessionStmt:                    q.renameSessionStmt,
+		setSessionEnvironmentStmt:            q.setSessionEnvironmentStmt,
 		setSessionForkedFromStmt:             q.setSessionForkedFromStmt,
 		updateMessageStmt:                    q.updateMessageStmt,
 		updateSessionStmt:                    q.updateSessionStmt,

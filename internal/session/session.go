@@ -78,6 +78,9 @@ type Service interface {
 	Rename(ctx context.Context, id string, title string) error
 	// SetForkedFrom records the session a fork was copied from.
 	SetForkedFrom(ctx context.Context, id, sourceID string) error
+	// PinEnvironment returns the system prompt with the date and git status
+	// the session first ran with.
+	PinEnvironment(ctx context.Context, sess Session, systemPrompt string) (string, error)
 	Delete(ctx context.Context, id string) error
 
 	// Agent tool session management

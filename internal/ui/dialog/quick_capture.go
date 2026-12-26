@@ -41,6 +41,7 @@ func NewQuickCapture(com *common.Common) *QuickCapture {
 	}
 
 	ta := textarea.New()
+	ta.SetStyles(qc.com.Styles.Editor.Textarea) // Apply themed styles to fix dark background
 	ta.Placeholder = "Type your note or paste text/screenshots..."
 	ta.CharLimit = 0
 	ta.SetWidth(80)

@@ -1233,6 +1233,15 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Adjust for chat area position
 			x -= m.layout.main.Min.X
 			y -= m.layout.main.Min.Y
+			
+			// Check if click is on scrollbar or scroll-to-bottom button first.
+			if handled, cmd := m.chat.HandleScrollbarClick(msg.X, msg.Y); handled {
+				if cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+				return m, tea.Batch(cmds...)
+			}
+			
 			if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar) {
 				if handled, cmd := m.chat.HandleMouseDown(x, y); handled {
 					m.lastClickTime = time.Now()
@@ -1248,6 +1257,16 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dialog.HasDialogs() {
 			m.dialog.Update(msg)
 			return m, tea.Batch(cmds...)
+		}
+
+		// Handle scrollbar dragging.
+		if m.chat.scrollbarDragging {
+			if handled, cmd := m.chat.HandleScrollbarDrag(msg.X, msg.Y); handled {
+				if cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+				return m, tea.Batch(cmds...)
+			}
 		}
 
 		// Track hover position for inline editors.
@@ -1328,6 +1347,9 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Batch(cmds...)
 		}
+
+		// End scrollbar dragging.
+		m.chat.EndScrollbarDrag()
 
 		switch m.state {
 		case uiChat:

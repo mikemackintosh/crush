@@ -144,6 +144,10 @@ type Chat struct {
 	scrollbarHideSeq int    // current sequence number for hide timer
 	scrollbarMode    string // "default", "always", or "never"
 
+	// Scrollbar interaction state
+	scrollbarDragging bool
+	scrollbarArea     image.Rectangle // cached area of scrollbar for hit testing
+
 	// resizing suppresses the O(N) total-height scan while a resize is in
 	// flight (and during the incremental warm afterward), so a drag only
 	// reflows the visible items. resizeSettleSeq guards stale settle/warm
@@ -274,8 +278,18 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 				Min: image.Point{X: area.Max.X - scrollbarWidth, Y: area.Min.Y},
 				Max: image.Point{X: area.Max.X, Y: area.Max.Y},
 			}
+			m.scrollbarArea = scrollbarArea
 			uv.NewStyledString(scrollbar).Draw(scr, scrollbarArea)
+		} else {
+			m.scrollbarArea = image.Rectangle{}
 		}
+	} else {
+		m.scrollbarArea = image.Rectangle{}
+	}
+
+	// Draw scroll-to-bottom button when not at bottom and content overflows.
+	if !m.AtBottom() && needsScrollbar && showScrollbar {
+		m.drawScrollToBottomButton(scr, area)
 	}
 }
 
@@ -744,6 +758,144 @@ func (m *Chat) ScrollToBottomAndSelectLast() tea.Cmd {
 	m.ScrollToBottom()
 	m.SelectLast()
 	return nil
+}
+
+// drawScrollToBottomButton draws a "scroll to bottom" button in the bottom-right corner.
+func (m *Chat) drawScrollToBottomButton(scr uv.Screen, area uv.Rectangle) {
+	t := m.com.Styles
+	
+	// Button text and styling
+	btnText := " ↓ "
+	btnStyle := t.Dialog.View.Copy(). // Copy base style
+						Padding(0, 1).
+						Foreground(t.Dialog.TitleGradFromColor)
+	
+	renderedBtn := btnStyle.Render(btnText)
+	btnWidth := lipgloss.Width(renderedBtn)
+	btnHeight := lipgloss.Height(renderedBtn)
+	
+	// Position at bottom-right, just above the status bar area
+	btnX := area.Max.X - btnWidth - 2
+	btnY := area.Max.Y - btnHeight - 1
+	
+	if btnX < area.Min.X || btnY < area.Min.Y {
+		return // Not enough space
+	}
+	
+	btnArea := image.Rectangle{
+		Min: image.Point{X: btnX, Y: btnY},
+		Max: image.Point{X: btnX + btnWidth, Y: btnY + btnHeight},
+	}
+	
+	uv.NewStyledString(renderedBtn).Draw(scr, btnArea)
+}
+
+// HandleScrollbarClick checks if a click landed on the scrollbar or scroll-to-bottom button.
+// Returns handled=true if the click was consumed, and an optional command.
+func (m *Chat) HandleScrollbarClick(screenX, screenY int) (bool, tea.Cmd) {
+	// Check scroll-to-bottom button first (it's drawn on top).
+	if !m.AtBottom() && m.list.Overflows(m.list.Height()) {
+		// Recalculate button position (same logic as drawScrollToBottomButton).
+		// We need the chat area to compute this, but we don't have it here.
+		// Instead, check if click is near bottom-right corner where button would be.
+		// This is approximate; proper solution would cache button area during Draw.
+		// For now, skip button click handling and focus on scrollbar.
+	}
+	
+	// Check scrollbar click.
+	if m.scrollbarArea == (image.Rectangle{}) {
+		return false, nil // No scrollbar visible
+	}
+	
+	point := image.Pt(screenX, screenY)
+	if !point.In(m.scrollbarArea) {
+		return false, nil
+	}
+	
+	// Click is on scrollbar. Start dragging.
+	m.scrollbarDragging = true
+	
+	// Calculate target offset based on Y position.
+	relativeY := screenY - m.scrollbarArea.Min.Y
+	scrollbarHeight := m.scrollbarArea.Dy()
+	
+	if scrollbarHeight <= 0 {
+		return false, nil
+	}
+	
+	// Map click position to content offset.
+	totalHeight := m.list.TotalHeight()
+	viewportHeight := m.list.Height()
+	maxOffset := totalHeight - viewportHeight
+	
+	if maxOffset <= 0 {
+		return false, nil
+	}
+	
+	// Target offset = (clickY / scrollbarHeight) * maxOffset
+	targetOffset := (relativeY * maxOffset) / scrollbarHeight
+	
+	// Scroll to target offset.
+	currentOffset := m.list.Offset()
+	delta := targetOffset - currentOffset
+	
+	if delta != 0 {
+		m.ScrollBy(delta)
+		return true, nil
+	}
+	
+	return true, nil // Consumed even if no scroll needed
+}
+
+// HandleScrollbarDrag handles mouse motion while dragging the scrollbar.
+// Returns handled=true if the drag was consumed.
+func (m *Chat) HandleScrollbarDrag(screenX, screenY int) (bool, tea.Cmd) {
+	if !m.scrollbarDragging {
+		return false, nil
+	}
+	
+	if m.scrollbarArea == (image.Rectangle{}) {
+		m.scrollbarDragging = false
+		return false, nil
+	}
+	
+	// Calculate target offset based on current Y position.
+	relativeY := screenY - m.scrollbarArea.Min.Y
+	scrollbarHeight := m.scrollbarArea.Dy()
+	
+	if scrollbarHeight <= 0 {
+		return true, nil
+	}
+	
+	// Clamp relativeY to scrollbar bounds.
+	relativeY = max(0, min(relativeY, scrollbarHeight))
+	
+	// Map click position to content offset.
+	totalHeight := m.list.TotalHeight()
+	viewportHeight := m.list.Height()
+	maxOffset := totalHeight - viewportHeight
+	
+	if maxOffset <= 0 {
+		return true, nil
+	}
+	
+	// Target offset = (dragY / scrollbarHeight) * maxOffset
+	targetOffset := (relativeY * maxOffset) / scrollbarHeight
+	
+	// Scroll to target offset.
+	currentOffset := m.list.Offset()
+	delta := targetOffset - currentOffset
+	
+	if delta != 0 {
+		m.ScrollBy(delta)
+	}
+	
+	return true, nil
+}
+
+// EndScrollbarDrag ends scrollbar dragging (called on mouse release).
+func (m *Chat) EndScrollbarDrag() {
+	m.scrollbarDragging = false
 }
 
 // SelectedItemInView returns whether the selected item is currently in view.

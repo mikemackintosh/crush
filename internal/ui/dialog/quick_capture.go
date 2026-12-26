@@ -50,6 +50,7 @@ func NewQuickCapture(com *common.Common) *QuickCapture {
 	ta.MaxHeight = 15
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
+	ta.Focus() // Focus the textarea so it receives keyboard input
 	qc.editor = ta
 
 	qc.keyMap.Submit = key.NewBinding(

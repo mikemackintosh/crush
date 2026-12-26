@@ -3804,7 +3804,18 @@ func (m *UI) View() tea.View {
 	}
 	v.MouseMode = mouseMode(m.mouseEnabled, m.activeInline != nil || m.contextDialog() != nil)
 	v.ReportFocus = m.caps.ReportFocusEvents
-	v.WindowTitle = "crush " + home.Short(m.com.Workspace.WorkingDir()) + m.titleModeSuffix()
+	
+	// Build terminal title with session intent if available.
+	title := "crush"
+	if m.hasSession() && m.session.Title != "" {
+		// Use session title as the primary identifier.
+		title += ": " + m.session.Title
+	} else {
+		// Fallback to working directory.
+		title += " " + home.Short(m.com.Workspace.WorkingDir())
+	}
+	title += m.titleModeSuffix()
+	v.WindowTitle = title
 
 	key, cacheable := m.currentFrameKey()
 	if cacheable {

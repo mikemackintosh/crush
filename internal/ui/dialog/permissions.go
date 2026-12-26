@@ -77,6 +77,11 @@ type Permissions struct {
 
 	help   help.Model
 	keyMap permissionsKeyMap
+
+	// Mouse hit detection state.
+	buttonCompositor *lipgloss.Compositor
+	buttonOpts       []common.ButtonOpts
+	buttonSpacing    string
 }
 
 type permissionsKeyMap struct {
@@ -280,6 +285,8 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 				p.viewport, _ = p.viewport.Update(msg)
 			}
 		}
+	case tea.MouseClickMsg:
+		return p.handleMouseClick(msg)
 	case common.CoalescedWheelMsg:
 		if p.hasDiffView() {
 			if msg.DeltaX < 0 {
@@ -305,6 +312,18 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 
 func (p *Permissions) selectCurrentOption() tea.Msg {
 	return p.respond(p.options()[p.selectedOption])
+}
+
+// handleMouseClick checks if a click hit a button and responds immediately.
+func (p *Permissions) handleMouseClick(msg tea.MouseClickMsg) Action {
+	if msg.Button != tea.MouseLeft {
+		return nil
+	}
+	idx := common.HitButtonIndex(p.buttonCompositor, msg.X, msg.Y)
+	if idx < 0 || idx >= len(p.options()) {
+		return nil
+	}
+	return p.respond(p.options()[idx])
 }
 
 // options lists the possible answers. A command that has to be confirmed can
@@ -445,7 +464,43 @@ func (p *Permissions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	parts = append(parts, "", buttons, "", helpView)
 
 	innerContent := lipgloss.JoinVertical(lipgloss.Left, parts...)
-	DrawCenterCursor(scr, area, dialogStyle.Render(innerContent), nil)
+	renderedDialog := dialogStyle.Render(innerContent)
+
+	// Compute the absolute position of buttons for click detection.
+	// The dialog is centered on screen; compute where it lands.
+	dialogHeight := lipgloss.Height(renderedDialog)
+	dialogWidth := lipgloss.Width(renderedDialog)
+	dialogX := (area.Dx() - dialogWidth) / 2
+	dialogY := (area.Dy() - dialogHeight) / 2
+
+	// Buttons are placed after header and optional content, with spacing.
+	// Count lines above buttons: header height + blank line + content height + blank line.
+	linesAboveButtons := lipgloss.Height(header) + 1 // blank line before content
+	if content != "" {
+		linesAboveButtons += lipgloss.Height(content) + 1 // blank line after content
+	}
+	// Add frame padding (top border/padding).
+	frameTop := dialogStyle.GetVerticalFrameSize() / 2
+	buttonY := dialogY + frameTop + linesAboveButtons
+
+	// Compute button X position based on alignment within content width.
+	contentStartX := dialogX + dialogStyle.GetHorizontalFrameSize()
+	buttonsRenderedWidth := lipgloss.Width(buttons)
+	var buttonX int
+	if fullscreen || strings.Contains(p.buttonSpacing, "\n") {
+		// Centered alignment.
+		buttonX = contentStartX + (contentWidth-buttonsRenderedWidth)/2
+	} else {
+		// Right-aligned.
+		buttonX = contentStartX + contentWidth - buttonsRenderedWidth
+	}
+
+	// Build compositor for hit detection.
+	p.buttonCompositor = common.ButtonHitCompositor(
+		t, p.buttonOpts, p.buttonSpacing, buttonX, buttonY,
+	)
+
+	DrawCenterCursor(scr, area, renderedDialog, nil)
 	return nil
 }
 
@@ -787,7 +842,8 @@ func (p *Permissions) renderButtons(contentWidth int, fullscreen bool) string {
 		buttons = append(buttons, button)
 	}
 
-	content := common.ButtonGroup(p.com.Styles, buttons, "  ")
+	spacing := "  "
+	content := common.ButtonGroup(p.com.Styles, buttons, spacing)
 
 	// Center when stacked or when the dialog fills the screen; otherwise
 	// hug the right edge next to the content. Right-aligning across a
@@ -797,14 +853,22 @@ func (p *Permissions) renderButtons(contentWidth int, fullscreen bool) string {
 		align = lipgloss.Center
 	}
 	if lipgloss.Width(content) > contentWidth {
-		content = common.ButtonGroup(p.com.Styles, buttons, "\n")
+		spacing = "\n"
+		content = common.ButtonGroup(p.com.Styles, buttons, spacing)
 		align = lipgloss.Center
 	}
 
-	return lipgloss.NewStyle().
+	rendered := lipgloss.NewStyle().
 		Width(contentWidth).
 		Align(align).
 		Render(content)
+
+	// Store compositor info for click detection. The x,y position will be
+	// computed by the caller (Draw) which knows the dialog's absolute position.
+	p.buttonOpts = buttons
+	p.buttonSpacing = spacing
+
+	return rendered
 }
 
 func (p *Permissions) canScroll() bool {

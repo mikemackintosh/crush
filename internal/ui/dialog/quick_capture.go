@@ -1,6 +1,7 @@
 package dialog
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -8,6 +9,8 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/crush/internal/clipboard"
+	"github.com/charmbracelet/crush/internal/message"
 	"github.com/charmbracelet/crush/internal/ui/attachments"
 	"github.com/charmbracelet/crush/internal/ui/common"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -113,6 +116,9 @@ func (qc *QuickCapture) HandleMsg(msg tea.Msg) Action {
 				Text:        text,
 				Attachments: attList,
 			}
+		case key.Matches(msg, qc.keyMap.PasteImage):
+			// Return command to paste image from clipboard.
+			return ActionCmd{qc.pasteImageFromClipboard}
 		case key.Matches(msg, qc.keyMap.Newline):
 			var cmd tea.Cmd
 			qc.editor, cmd = qc.editor.Update(msg)
@@ -131,6 +137,10 @@ func (qc *QuickCapture) HandleMsg(msg tea.Msg) Action {
 		if cmd != nil {
 			return ActionCmd{cmd}
 		}
+		return nil
+	case message.Attachment:
+		// Handle attachment added via paste or file picker.
+		qc.attachments.Update(msg)
 		return nil
 	}
 	return nil
@@ -192,4 +202,21 @@ func (qc *QuickCapture) SetSize(width, height int) {
 	qc.width = width
 	qc.height = height
 	qc.editor.SetWidth(width - 4)
+}
+
+// pasteImageFromClipboard reads image data from the system clipboard and returns an attachment message.
+func (qc *QuickCapture) pasteImageFromClipboard() tea.Msg {
+	imageData, err := clipboard.Read(clipboard.FormatImage)
+	if err != nil || len(imageData) == 0 {
+		return nil // No image in clipboard
+	}
+
+	name := fmt.Sprintf("paste_%d.png", len(qc.attachments.List())+1)
+	
+	return message.Attachment{
+		FilePath: name,
+		FileName: name,
+		MimeType: "image/png",
+		Content:  imageData,
+	}
 }

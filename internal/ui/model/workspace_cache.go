@@ -194,6 +194,8 @@ func (m *UI) applyBusyState(msg busyStateMsg) []tea.Cmd {
 		// The cache is written above and the placeholder is refreshed by
 		// the Update tail.
 		m.setEditorPrompt(msg.yolo)
+		// The terminal title carries the mode suffix too.
+		m.invalidateFrames()
 	}
 
 	var cmds []tea.Cmd
@@ -322,6 +324,9 @@ func (m *UI) toggleYoloMode() bool {
 	// re-dispatches the stale probe.
 	m.busyFetchGen++
 	m.setEditorPrompt(yolo)
+	// The terminal title carries the mode suffix, so drop memoized
+	// frames or the title stays stale until the TTL.
+	m.invalidateFrames()
 	return yolo
 }
 

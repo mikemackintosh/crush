@@ -1233,7 +1233,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Adjust for chat area position
 			x -= m.layout.main.Min.X
 			y -= m.layout.main.Min.Y
-			
+
 			// Check if click is on scrollbar or scroll-to-bottom button first.
 			if handled, cmd := m.chat.HandleScrollbarClick(msg.X, msg.Y); handled {
 				if cmd != nil {
@@ -1241,7 +1241,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, tea.Batch(cmds...)
 			}
-			
+
 			if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar) {
 				if handled, cmd := m.chat.HandleMouseDown(x, y); handled {
 					m.lastClickTime = time.Now()
@@ -4812,6 +4812,9 @@ func (m *UI) enterMode(mode uiInputMode) {
 	m.mode = mode
 	m.approveForMode()
 	m.setEditorPrompt(m.yoloModeCached())
+	// The terminal title carries the mode suffix, so a mode change must
+	// drop memoized frames or the title stays stale until the TTL.
+	m.invalidateFrames()
 }
 
 // approveForMode sets what the session approves by itself to match the mode.
@@ -4837,9 +4840,9 @@ func (m *UI) adoptNewSession(sess session.Session) {
 const (
 	planModeBannerMsg  = "Plan with Crush before generating any code."
 	yoloModeBannerMsg  = "Skip permission prompts. System level commands will be blocked."
-	editsModeBannerMsg  = "Auto-approve edits to project files for this session. Everything else still asks."
-	codeModeBannerMsg   = "Auto-approve file edits, reads, and searches. Bash and network still ask."
-	autoModeBannerMsg   = "Auto-approve all tool permissions for this session."
+	editsModeBannerMsg = "Auto-approve edits to project files for this session. Everything else still asks."
+	codeModeBannerMsg  = "Auto-approve file edits, reads, and searches. Bash and network still ask."
+	autoModeBannerMsg  = "Auto-approve all tool permissions for this session."
 )
 
 // setInputMode switches to the agent that serves target.

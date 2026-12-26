@@ -164,6 +164,23 @@ func TestYoloReplacesTheOtherModes(t *testing.T) {
 	}
 }
 
+// The terminal title carries the mode suffix, but View serves memoized
+// frames for scroll-only updates. Without invalidation the title (and the
+// status badge drawn from the same state) stayed stale until the frame TTL
+// expired. Mode changes and YOLO toggles must dirty the frame cache.
+func TestModeChangesInvalidateFrames(t *testing.T) {
+	t.Parallel()
+
+	u, _ := newModeUI(t, uiInputModeCode, false)
+	u.frameDirty = false
+	u.enterMode(uiInputModePlan)
+	require.True(t, u.frameDirty, "enterMode must drop memoized frames")
+
+	u.frameDirty = false
+	u.toggleYoloMode()
+	require.True(t, u.frameDirty, "toggleYoloMode must drop memoized frames")
+}
+
 // YOLO can also be turned on from outside, by another client of the server.
 // The badge has to show it over a mode that approves less.
 func TestBadgeShowsYoloOverEditsAndAuto(t *testing.T) {

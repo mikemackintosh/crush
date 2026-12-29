@@ -836,10 +836,25 @@ func getOrRenewClient(ctx context.Context, cfg *config.ConfigStore, name string)
 	return newSess, nil
 }
 
-// pingSession pings a session with the server's configured timeout.
+// protocolWithoutPing is the first MCP protocol version that has no ping
+// method. Versions are dates, so they compare as strings.
+const protocolWithoutPing = "2026-07-28"
+
+// pingSession checks that a session's server still answers, within the
+// server's configured timeout.
+//
+// Protocol 2026-07-28 removed ping, and since go-sdk v1.9 Ping on such a
+// session returns "method not found" without asking the server. Taken as a
+// failed ping, that made every healthy session look dead, so each tool call
+// tore it down and rebuilt it, restarting stdio servers. server/discover is
+// the request every server on that protocol answers.
 func pingSession(ctx context.Context, s *ClientSession, timeout time.Duration) error {
 	pingCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if res := s.InitializeResult(); res != nil && res.ProtocolVersion >= protocolWithoutPing {
+		_, err := s.Discover(pingCtx, nil)
+		return err
+	}
 	return s.Ping(pingCtx, nil)
 }
 
@@ -983,11 +998,11 @@ func createSession(ctx context.Context, cfg *config.ConfigStore, name string, m 
 
 	// When the server is marked Sessionless, the tools/prompts/resources
 	// list-changed handlers are omitted. The go-sdk opens a SEP-2575
-	// "subscriptions/listen" stream whenever any of those handlers is set
-	// (client.go), and sessionless streamable-HTTP servers such as GitHub MCP
-	// answer that POST with 404 ("session not found"), which the SDK treats
-	// as fatal and tears the connection down. Setting the flag lets those
-	// servers connect at the cost of live list-changed notifications.
+	// "subscriptions/listen" stream when one of those handlers is set and the
+	// server advertises listChanged, and sessionless streamable-HTTP servers
+	// such as GitHub MCP answer that POST with 404 ("session not found").
+	// Since go-sdk v1.9 that fails only the stream, not the connection, so the
+	// flag now just saves a request that cannot succeed.
 	opts := &mcp.ClientOptions{
 		LoggingMessageHandler: func(ctx context.Context, req *mcp.LoggingMessageRequest) {
 			level := parseLevel(string(req.Params.Level))

@@ -522,8 +522,8 @@ servers that support RFC 7591).
 
 Some HTTP MCP servers are sessionless — they never issue a
 `Mcp-Session-Id` and reject the `subscriptions/listen` stream Crush opens
-for list-changed notifications, which would otherwise break the
-connection. Crush auto-detects known sessionless servers (GitHub MCP,
+for list-changed notifications. Marking one stops Crush sending a
+request that cannot succeed. Crush auto-detects known sessionless servers (GitHub MCP,
 `api.githubcopilot.com/mcp`), so those need no extra configuration.
 
 For other sessionless servers, mark them explicitly with

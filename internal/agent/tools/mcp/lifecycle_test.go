@@ -274,6 +274,58 @@ func TestUpdateState_ErrorClearsPromptsAndResources(t *testing.T) {
 	require.False(t, ok, "errored session's resources must be cleared")
 }
 
+// TestGetOrRenewClient_ReusesHealthySession fails if the health check cannot
+// tell a live session from a dead one. Every tool call goes through it, so a
+// check that always fails restarts the server on every call, and one that
+// always passes leaves a dead server in place for good. Both protocol
+// generations are covered because they answer different health requests.
+func TestGetOrRenewClient_ReusesHealthySession(t *testing.T) {
+	for _, tc := range []struct {
+		name, ask, want string
+	}{
+		{name: "protocol without ping", ask: "", want: protocolWithoutPing},
+		{name: "protocol with ping", ask: "2025-06-18", want: "2025-06-18"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const name = "test-renew-healthy"
+			serverTransport, clientTransport := mcp.NewInMemoryTransports()
+			server := mcp.NewServer(&mcp.Implementation{Name: "srv"}, nil)
+			serverSession, err := server.Connect(context.Background(), serverTransport, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = serverSession.Close() })
+			ctx, cancel := context.WithCancel(context.Background())
+			client := mcp.NewClient(&mcp.Implementation{Name: "crush-test"}, nil)
+			cs, err := client.Connect(ctx, clientTransport, &mcp.ClientSessionOptions{ProtocolVersion: tc.ask})
+			require.NoError(t, err)
+			sess := &ClientSession{ClientSession: cs, cancel: cancel}
+			require.Equal(t, tc.want, sess.InitializeResult().ProtocolVersion)
+
+			t.Cleanup(func() {
+				sessions.Del(name)
+				states.Del(name)
+			})
+			sessions.Set(name, sess)
+			origNewSession := newSession
+			newSession = func(context.Context, *config.ConfigStore, string, config.MCPConfig, config.VariableResolver, bool) (*ClientSession, error) {
+				t.Error("a healthy session must not be rebuilt")
+				return nil, errors.New("rebuilt")
+			}
+			t.Cleanup(func() { newSession = origNewSession })
+
+			cfg := config.NewTestStore(&config.Config{MCP: config.MCPs{name: {Type: config.MCPStdio}}})
+			for range 3 {
+				got, err := getOrRenewClient(context.Background(), cfg, name)
+				require.NoError(t, err)
+				require.Same(t, sess, got)
+			}
+
+			require.NoError(t, sess.Close())
+			require.Error(t, pingSession(context.Background(), sess, 5*time.Second),
+				"a closed session must fail the check, or it is never replaced")
+		})
+	}
+}
+
 // TestGetOrRenewClient_SerializesConcurrentRenewals is the concurrency
 // regression the production renew path needs: when several tool calls observe
 // the same dead session at once they must not each rebuild it. Without

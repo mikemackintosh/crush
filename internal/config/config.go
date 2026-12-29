@@ -272,10 +272,9 @@ type MCPConfig struct {
 	// Sessionless marks a server that does not maintain an MCP session (it
 	// never issues a Mcp-Session-Id). When true, Crush omits the
 	// tools/prompts/resources list-changed handlers: the go-sdk opens a
-	// SEP-2575 "subscriptions/listen" stream whenever any of those handlers
-	// is set, and sessionless streamable-HTTP servers (e.g. GitHub MCP)
-	// answer that POST with 404 ("session not found"), which the SDK treats
-	// as fatal. The cost is no live list-changed notifications from this
+	// SEP-2575 "subscriptions/listen" stream when one of those handlers is
+	// set, and sessionless streamable-HTTP servers (e.g. GitHub MCP) can only
+	// answer that POST with 404 ("session not found"). The cost is no live list-changed notifications from this
 	// server.
 	//
 	// When nil, Crush auto-detects a set of known sessionless servers (see

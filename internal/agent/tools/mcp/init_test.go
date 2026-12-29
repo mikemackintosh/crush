@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/env"
@@ -829,11 +830,12 @@ func TestBeginAuth_Concurrent(t *testing.T) {
 // for sessionless streamable-HTTP servers such as GitHub MCP. Those servers
 // complete the SEP-2575 server/discover probe without ever issuing a
 // Mcp-Session-Id, then answer the follow-up "subscriptions/listen" POST
-// (which the go-sdk opens whenever any tools/prompts/resources list-changed
-// handler is registered) with HTTP 404. The SDK maps that 404 to
-// mcp.ErrSessionMissing and fails the whole connection asynchronously, so
-// the next RPC (here tools/list) errors. With Sessionless set, the
-// handlers are omitted, no listen stream is opened, and the server works.
+// (which the go-sdk opens when a list-changed handler is registered and the
+// server advertises listChanged) with HTTP 404. Before go-sdk v1.9 that 404
+// failed the whole connection; now it fails only the stream. With Sessionless
+// set, the handlers are omitted and the doomed request is never sent. Without
+// it, the server must still work, or an unmarked sessionless server loses all
+// its tools.
 //
 // The stub server mimics GitHub: it answers server/discover (no session
 // id), 404s any subscriptions/listen, and serves tools/list.
@@ -866,7 +868,9 @@ func TestCreateSession_Sessionless(t *testing.T) {
 				// Sessionless: deliberately no Mcp-Session-Id header.
 				writeResult(map[string]any{
 					"supportedVersions": []string{"2026-07-28"},
-					"capabilities":      map[string]any{},
+					// go-sdk opens a listen stream only for a server that says
+					// it announces list changes.
+					"capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
 				})
 			case "subscriptions/listen":
 				listenTotal.Add(1)
@@ -903,23 +907,26 @@ func TestCreateSession_Sessionless(t *testing.T) {
 		require.Zero(t, listenTotal.Load(), "no subscriptions/listen stream should be opened when disabled")
 	})
 
-	t.Run("default opens listen stream and breaks sessionless server", func(t *testing.T) {
+	t.Run("default survives the rejected listen stream", func(t *testing.T) {
 		srv, listenTotal := newStub(t)
 		const name = "sessionless-default"
 		states.Del(name)
 		t.Cleanup(func() { states.Del(name) })
 
-		// Connect itself succeeds; the listen stream fails asynchronously
-		// and poisons the connection, so the subsequent tools/list fails.
 		cfg := config.MCPConfig{Type: config.MCPHttp, URL: srv.URL, Timeout: 15}
 		sess, err := createSession(t.Context(), nil, name, cfg, resolver, false)
 		require.NoError(t, err)
 		require.NotNil(t, sess)
 		t.Cleanup(func() { sess.Close() })
 
-		_, err = sess.ListTools(t.Context(), &mcp.ListToolsParams{})
-		require.Error(t, err, "default handlers open a listen stream that the sessionless server 404s")
-		require.Contains(t, err.Error(), "session not found")
-		require.GreaterOrEqual(t, listenTotal.Load(), int64(1), "expected the listen stream attempt")
+		// The stream is opened in the background, so wait for the server to
+		// refuse it, then keep calling: the old failure arrived a moment later.
+		require.Eventually(t, func() bool { return listenTotal.Load() > 0 }, 5*time.Second, time.Millisecond,
+			"expected the listen stream attempt")
+		for range 10 {
+			_, err = sess.ListTools(t.Context(), &mcp.ListToolsParams{})
+			require.NoError(t, err, "a refused listen stream must not break the connection")
+			time.Sleep(10 * time.Millisecond)
+		}
 	})
 }

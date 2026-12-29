@@ -30,6 +30,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/crush/internal/message"
 	"github.com/charmbracelet/crush/internal/workspace"
 )
 
@@ -97,6 +98,15 @@ type promptQueueMsg struct {
 // started a run or was enqueued behind one), so busy and queue state should
 // be re-fetched.
 type agentRunSubmittedMsg struct{}
+
+// promptRefusedMsg reports a prompt that was not sent, because another window is
+// working in the session. It carries the prompt so the editor can have it back:
+// sending had already emptied it.
+type promptRefusedMsg struct {
+	content     string
+	attachments []message.Attachment
+	err         error
+}
 
 // agentModelChangedMsg reports that the coordinator's model was updated
 // (model selection, thinking toggle, reasoning effort), so the memoized

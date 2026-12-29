@@ -808,6 +808,7 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 		IsSubAgent:           isSubAgent,
 		DisableAutoSummarize: c.cfg.Config().Options.DisableAutoSummarize,
 		IsYolo:               c.permissions.SkipRequests(),
+		DataDir:              c.cfg.Config().Options.DataDirectory,
 		Sessions:             c.sessions,
 		Messages:             c.messages,
 		Tools:                nil,

@@ -42,7 +42,7 @@ func getModels(t *testing.T, r *vcr.Recorder, pair modelPair) (fantasy.LanguageM
 }
 
 func setupAgent(t *testing.T, pair modelPair) (SessionAgent, fakeEnv) {
-	r := vcr.NewRecorder(t)
+	r := newAgentRecorder(t)
 	large, small := getModels(t, r, pair)
 	env := testEnv(t)
 

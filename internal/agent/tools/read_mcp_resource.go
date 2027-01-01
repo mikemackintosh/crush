@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/crush/internal/config"
 	"github.com/charmbracelet/crush/internal/filepathext"
 	"github.com/charmbracelet/crush/internal/permission"
+	"github.com/charmbracelet/crush/internal/skills"
 )
 
 type ReadMCPResourceParams struct {
@@ -42,6 +43,14 @@ func NewReadMCPResourceTool(cfg *config.ConfigStore, permissions permission.Serv
 			}
 			if params.URI == "" {
 				return fantasy.NewTextErrorResponse("uri parameter is required"), nil
+			}
+			// Builtin skill locations look like MCP URIs but only View can read
+			// them, so point the model there instead of failing the MCP lookup.
+			if strings.HasPrefix(params.URI, skills.BuiltinPrefix) {
+				return fantasy.NewTextErrorResponse(fmt.Sprintf(
+					"%s is a built-in skill, not an MCP resource. Call the `%s` tool with file_path set to this exact path.",
+					params.URI, ViewToolName,
+				)), nil
 			}
 
 			sessionID := GetSessionFromContext(ctx)
